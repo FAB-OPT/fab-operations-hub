@@ -4322,7 +4322,7 @@ const Form = {
             <div class="inp" style="background:var(--surface2);color:var(--text2);display:flex;align-items:center" id="bzmShow">${esc(s.bzm||'—')}</div></div>
           <div class="fld"><label class="lbl">ผู้ตรวจ (Trainer)</label>
             <select class="inp" onchange="Form.set('trainer',this.value)">
-              ${M.trainers().map(t=>`<option ${t===s.trainer?'selected':''}>${esc(t)}</option>`).join('')}
+              ${(QSC.on()?[...new Set([...M.trainers(),s.trainer].filter(Boolean))]:M.trainers()).map(t=>`<option ${t===s.trainer?'selected':''}>${esc(t)}</option>`).join('')}
             </select></div>
           ${sta?`<div class="fld"><label class="lbl">${QSC.on()?'ผู้รับการตรวจ':'Duty Manager'}</label>
             <input class="inp" list="rl-mgr" autocomplete="off" ${QSC.on()?'aria-label="ผู้รับการตรวจ"':`placeholder="${attr(Roster.ph(s.branch,'mgr','ชื่อผู้จัดการกะที่อยู่ในร้าน'))}"`} value="${attr(s.dutyManager||'')}" oninput="Form.staDuty(this.value,event)"></div>`:''}
@@ -4697,7 +4697,8 @@ const Form = {
           </div>`
       }</div></div>`;
 
-    if(QSC.on()) return this.qscBody(prevCard);
+    /* ยามะจัง: ไม่มีผลครั้งก่อนในระบบ = ไม่ต้องโชว์กล่องนี้ */
+    if(QSC.on()) return this.qscBody(auto || String(s.prevPct==null?'':s.prevPct).trim() ? prevCard : '');
     /* กวาดสถานะทุกช่องเก็บไว้ก่อนวาด แถบบนสุด ปุ่มลัดไปหมวด และการ์ดสรุปข้อไม่ผ่าน
        ใช้ชุดข้อมูลเดียวกันหมด ตัวเลขจะได้ตรงกันเสมอโดยไม่ต้องนับซ้ำสามที่ */
     const cells=[];
@@ -6541,6 +6542,13 @@ const PLAN_TYPE_COLOR = {FQA:'#D6142B', FSQ:'#E8820C', VISIT:'#1E63D6'};
 /* STA เป็นแบบฟอร์มที่ใช้ตอนเข้า Visit ไม่ใช่การเข้าตรวจคนละรอบ
    แผนที่บันทึกไว้เป็น STA (ถ้ามี) จึงนับรวมเป็น Visit ไม่แยกหมวดในปฏิทิน */
 const planType = p => p==='FSQ'?'FSQ':(p==='VISIT'||p==='STA')?'VISIT':'FQA';
+/* ยามะจัง: แผนเก็บรหัสสาขา และรหัสพนักงานของผู้ตรวจ (เมื่อวางแผนให้ตัวเอง) ให้ Planner OPT-TR จับคนได้แม้แก้ชื่อผู้ตรวจ */
+function planMeta(rec, old){
+  if(Brand.cur!=='yamachan') return;
+  rec.branchCode = Roster.codeOf(rec.branch) || '';
+  if(rec.trainer && rec.trainer===M.trainerMe()) rec.trainerCode = String((Hub.session()||{}).code||'');
+  else if(!old || old.trainer!==rec.trainer) delete rec.trainerCode;
+}
 function planTypesOfBrand(){
   const seen = {}, out = [];
   Brand.info().forms.forEach(function(f){ const t = planType(f); if(!seen[t]){ seen[t] = 1; out.push(t); } });
@@ -7039,6 +7047,7 @@ const Plan = {
   defaultTrainer(ts){
     if(this.pTrainer && ts.includes(this.pTrainer)) return;
     let v=''; try{ v=localStorage.getItem(this._trainerKey())||''; }catch(e){}
+    if(!ts.includes(v) && Brand.cur==='yamachan' && M.trainerMe()) v=M.trainerMe();
     if(!ts.includes(v)){ const ss=Hub.session()||{}, nm=String(ss.name||'').trim();
       v=nm ? (ts.find(t=>t===nm || t.indexOf(nm)>=0 || nm.indexOf(t)>=0) || '') : ''; }
     this.pTrainer=v;
@@ -7147,6 +7156,7 @@ const Plan = {
     let n=0;
     this.draft.forEach(d=>{
       const rec={ id:uid(), brand:Brand.cur, type:'PLAN', ptype:d.ptype||'FQA', date:d.date, branch:d.branch, bzm:d.bzm, trainer:d.trainer, createdAt:new Date().toISOString() };
+      planMeta(rec);
       if(DB.save(rec)){ Cloud.enqueue('save', rec.id); n++; } else failed.push(d);
     });
     this.calMonth=firstDate.slice(0,7);
@@ -7296,7 +7306,7 @@ const Plan = {
         <div class="fld"><label class="lbl">ประเภทการตรวจ</label>
           <select class="inp" id="peType">${Object.keys(PLAN_TYPE).map(t=>`<option value="${t}" ${t===cur?'selected':''}>${PLAN_TYPE[t]}</option>`).join('')}</select></div>
         <div class="fld"><label class="lbl">ผู้ตรวจ</label>
-          <select class="inp" id="peTrainer"><option value="">— ยังไม่ระบุ —</option>${ts.map(t=>`<option ${t===p.trainer?'selected':''}>${esc(t)}</option>`).join('')}</select></div>
+          <select class="inp" id="peTrainer"><option value="">— ยังไม่ระบุ —</option>${[...new Set([...ts,p.trainer].filter(Boolean))].map(t=>`<option ${t===p.trainer?'selected':''}>${esc(t)}</option>`).join('')}</select></div>
       </div>
       <div style="margin-top:18px;display:flex;gap:9px;justify-content:flex-end;flex-wrap:wrap">
         <button class="btn gho" onclick="App.closeModal()">ยกเลิก</button>
@@ -7311,6 +7321,7 @@ const Plan = {
     if(!date) return App.toast('เลือกวันที่นัดตรวจ');
     if(!branch) return App.toast('เลือกสาขา');
     const upd=Object.assign({}, p, { date, branch, ptype, trainer, bzm:(M.branchOf(branch)||{}).bzm||p.bzm||'' });
+    planMeta(upd, p);
     DB.save(upd); Cloud.enqueue('save', id);   // DB.save อัปเดต updatedAt ให้เอง → ซิงค์ทับของเก่าทุกอุปกรณ์
     App.closeModal(); this.render(); if(App.view==='dash') Dash.render();
     App.toast('แก้ไขแผนแล้ว');

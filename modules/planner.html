@@ -577,7 +577,8 @@ async function loadBranches(){
       Object.keys(sf.branches).filter(c=>st[c]!=='closed').sort().forEach(c=>{
         const nm=String(sf.branches[c]||'').trim(), key=bm[c]||'';
         const bk=(key==='topsecret'||/top\s*secret/i.test(nm))?'topsecret':((key==='yamachan'||String(c).startsWith('60'))?'yamachan':'');
-        if(bk) BRANCHES[bk].push({name:`${c} ${nm}`.trim(), bzm:bzmName(bz[c])});
+        /* ยามะจังใช้ชื่อเดียวกับระบบ Visit: Yamachan <ชื่อสาขา> ไม่มีรหัส */
+        if(bk) BRANCHES[bk].push(bk==='yamachan'?{name:'Yamachan '+(nm||c).replace(/^yamachan\s+/i,''), code:c, bzm:bzmName(bz[c])}:{name:`${c} ${nm}`.trim(), bzm:bzmName(bz[c])});
       });
     }
   }catch(err){}
@@ -594,6 +595,14 @@ function syncBranchField(p){
   const cur=p?p.person:$('fPerson').value;
   $('fPerson').innerHTML=names.map(n=>`<option ${cur===n?'selected':''}>${esc(n)}</option>`).join('');
   if(!isVisit){ $('fPtypeW').hidden=true; $('fLBrandW').hidden=true; $('fLBranchW').hidden=true; return; }
+  /* แก้แผนยามะจังที่อยู่ในระบบ Visit: อยู่แบรนด์เดิมเสมอ ไม่ว่าเปลี่ยนเป็นของใคร */
+  const ep=editingYama();
+  if(ep){
+    const keep=p?p.branch:$('fBranch').value;
+    $('fPtypeW').hidden=$('fLBrandW').hidden=$('fLBranchW').hidden=true; $('fBranchW').hidden=false;
+    $('fBranch').innerHTML=BRANCHES.yamachan.map(b=>`<option ${keep===b.name?'selected':''}>${esc(b.name)}</option>`).join('');
+    return;
+  }
   const pn=$('fPerson').value, lb=LOCAL_VISIT[pn];
   if(lb){
     $('fPtypeW').hidden=true; $('fBranchW').hidden=true;
@@ -619,6 +628,21 @@ function syncBranchField(p){
   $('fBranch').innerHTML=list.map(b=>`<option ${p&&(p.branch||p.title)===b.name?'selected':''}>${esc(b.name)}</option>`).join('');
 }
 /* บันทึกแผน Visit ลงตาราง fqa_records ของระบบ Visit (ผ่านฟังก์ชัน fqa_save ที่มีอยู่แล้ว) */
+/* ยามะจัง: แผนผูกกับระบบ Visit สองทาง ใช้ได้ทุกคนในทีม · ชื่อ = ชื่อบัญชีฮับ ซึ่งระบบ Visit ใช้เป็นชื่อผู้ตรวจ */
+const YAMA_NAME={'กาย':'Kantapon Lapmongkolnawin','ฟาง':'Watchara Areeaua','พี่หนิง':'Phaiwan Kingthum','เบนซ์':'Luksika Saraphol','ใบชา':'Vachida Imsombat','พี่จอย':'Cheewarat'};
+const yamaPerson=d=>MEMBER_BY_CODE[String(d.trainerCode||'')]||Object.keys(YAMA_NAME).find(n=>YAMA_NAME[n]===String(d.trainer||'').trim())||VISIT_TRAINER[String(d.trainer||'').trim()]||'ไม่ระบุ';
+const editingYama=()=>editingId&&String(editingId).startsWith('v:')&&visitPlans.find(x=>x.id===editingId&&x.brand==='yamachan')||null;
+async function yamaWrite(editId,data){
+  const branch=$('fBranch').value, b=BRANCHES.yamachan.find(x=>x.name===branch);
+  if(!b) throw new Error('เลือกสาขาก่อน');
+  const ep=editingYama(), same=ep&&ep.person===data.person, now=new Date().toISOString();
+  const id=ep?String(editId).slice(2):('p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6));
+  const rec={...(ep?ep.rec:{}),id,brand:'yamachan',type:'PLAN',ptype:(ep&&ep.ptype)||'VISIT',date:data.date,branch,branchCode:b.code,bzm:b.bzm||'',
+    trainer:same?ep.rec.trainer:(YAMA_NAME[data.person]||data.person),createdAt:(ep&&ep.rec.createdAt)||now,updatedAt:now};
+  if(!same) rec.trainerCode=Object.keys(MEMBER_BY_CODE).find(c=>MEMBER_BY_CODE[c]===data.person)||'';
+  const r=await visitClient.rpc('fqa_save',{rec});
+  if(r.error) throw r.error;
+}
 async function visitWrite(editId,data){
   const v=VISIT_OWNER[data.person];
   if(!v) throw new Error('คนนี้ยังไม่ได้ผูกกับระบบ Visit');
@@ -634,7 +658,7 @@ async function visitWrite(editId,data){
 /* แผน Visit (ระบบตรวจสาขา) อ่านจากตาราง fqa_records · ผู้ตรวจ (trainer) → ชื่อในทีม */
 const VISIT_PAGE='fqa-visit.html';
 const VISIT_TRAINER={'ไพรวัลย์ กิ่งทุม':'พี่หนิง','วัชระ อารีเอื้อ':'ฟาง','กันตภณ ลาภมงคลนาวิน':'กาย'};
-const VISIT_BRAND={jaedaeng:'เจ๊แดง',santafe:'Santa Fe'};
+const VISIT_BRAND={jaedaeng:'เจ๊แดง',santafe:'Santa Fe',yamachan:'ยามะจัง'};
 /* ชื่อชนิดแผนตามที่ระบบ Visit แสดง: FQA · Complaint · Visit */
 const VISIT_PTYPE={FQA:'FQA',FSQ:'Complaint',VISIT:'Visit',STA:'Visit'};
 /* คนที่ยังไม่ซิงก์กับระบบอื่น: แผน Visit เก็บในแพลนเนอร์อย่างเดียว เลือกแบรนด์และสาขาเอง */
@@ -651,7 +675,7 @@ async function refreshVisit(){
     /* แผนทุกชนิดของเจ๊แดง (FQA / FSQ / VISIT) และ Santa Fe (STA) นับเป็นหมวด Visit ทั้งหมด */
     /* แผนที่ไม่ได้ระบุผู้ตรวจ: แบรนด์ที่มีผู้ตรวจคนเดียวในทีม (Santa Fe = กาย) ให้เป็นของคนนั้น · แบรนด์ที่มีหลายคน (เจ๊แดง) ยังเป็น "ไม่ระบุ" */
     const soleOwner=b=>{ const ns=Object.keys(VISIT_OWNER).filter(n=>VISIT_OWNER[n].brand===b); return ns.length===1?ns[0]:null; };
-    visitPlans=(r.data||[]).map(x=>({id:'v:'+x.id,person:VISIT_TRAINER[String((x.data||{}).trainer||'').trim()]||(!String((x.data||{}).trainer||'').trim()&&soleOwner(x.brand))||'ไม่ระบุ',date:x.date,month:String(x.date).slice(0,7),type:'visit',title:`${VISIT_PTYPE[(x.data||{}).ptype]||'Visit'} · ${x.branch||''}`,branch:x.branch||'',place:VISIT_BRAND[x.brand]||x.brand||'',src:'visit',brand:x.brand,ptype:(x.data||{}).ptype||''}));
+    visitPlans=(r.data||[]).map(x=>({id:'v:'+x.id,person:x.brand==='yamachan'?yamaPerson(x.data||{}):VISIT_TRAINER[String((x.data||{}).trainer||'').trim()]||(!String((x.data||{}).trainer||'').trim()&&soleOwner(x.brand))||'ไม่ระบุ',date:x.date,month:String(x.date).slice(0,7),type:'visit',title:`${VISIT_PTYPE[(x.data||{}).ptype]||'Visit'} · ${x.branch||''}`,branch:x.branch||'',place:VISIT_BRAND[x.brand]||x.brand||'',src:'visit',brand:x.brand,ptype:(x.data||{}).ptype||'',rec:x.brand==='yamachan'?x.data:undefined}));
     plans=allPlans();
     paintAll();
   }catch(err){}
@@ -918,7 +942,10 @@ async function saveDlg(){
     for(const dt of dates){
       const id=editingId||('p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6));
       const data={person:$('fPerson').value,date:dt,month:dt.slice(0,7),type:$('fType').value,title:titleFinal,place:$('fPlace').value.trim(),updatedAt:new Date().toISOString()};
-      if(data.type==='visit' && LOCAL_VISIT[data.person]){
+      if(data.type==='visit' && (editingYama() || (LOCAL_VISIT[data.person]&&$('fLBrand').value==='yamachan'&&!String(editingId||'').startsWith('v:')))){
+        await yamaWrite(editingId,data);
+        if(editingId && !String(editingId).startsWith('v:')) await db.collection('plans').doc(editingId).delete();
+      }else if(data.type==='visit' && LOCAL_VISIT[data.person]){
         const bk=$('fLBrand').value, bn=(BRANCHES[bk]||[]).length?$('fBranch').value:$('fLBranch').value.trim();
         if(!bk||!bn) return toast('เลือกแบรนด์และสาขาก่อน');
         await savePlan(id,{...data,brand:bk,branch:bn,title:`${LOCAL_BRAND_LABEL[bk]} · ${bn}`,place:LOCAL_BRAND_LABEL[bk]});
