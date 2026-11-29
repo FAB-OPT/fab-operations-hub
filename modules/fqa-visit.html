@@ -353,6 +353,9 @@ select.inp{appearance:none;background-image:url("data:image/svg+xml;charset=utf8
 .qgps{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .qgps .v{flex:1 1 200px;min-width:0;font-size:13px;color:var(--text2)}
 .qgps .v a{font-weight:700;color:var(--text)}
+.qgps .v.inp{height:auto}
+.qgps .near{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;margin-top:4px;color:var(--text)}
+.qgps .near .w{color:#B45309;font-weight:700}
 #qcam{position:fixed;inset:0;z-index:9500;background:#000;display:none}#qcam.on{display:block}
 #qcam video{width:100%;height:100%;object-fit:cover}
 #qcam .t{position:absolute;inset:0 0 auto;padding:calc(12px + env(safe-area-inset-top)) 14px 16px;color:#fff;font-size:14px;background:linear-gradient(rgba(0,0,0,.7),transparent)}
@@ -4057,7 +4060,14 @@ const QSC = {
   gps(){ return new Promise((ok,no)=>{ if(!navigator.geolocation) return no(new Error('เครื่องนี้ไม่รองรับการระบุตำแหน่ง'));
     navigator.geolocation.getCurrentPosition(p=>ok({lat:+p.coords.latitude.toFixed(6),lng:+p.coords.longitude.toFixed(6),acc:Math.round(p.coords.accuracy),t:new Date().toISOString()}),
       e=>no(new Error(e.code===1?'ยังไม่ได้อนุญาตตำแหน่ง — เปิดสิทธิ์ Location ให้เบราว์เซอร์ก่อน':'หาตำแหน่งไม่ได้ ลองออกไปใกล้ที่โล่งแล้วกดอีกครั้ง')),{enableHighAccuracy:true,timeout:20000,maximumAge:60000}); }); },
-  map(g){ return 'https://maps.google.com/?q='+g.lat+','+g.lng; }
+  map(g){ return 'https://maps.google.com/?q='+g.lat+','+g.lng; },
+  /* พิกัดสาขา (ตามรหัสสาขา) — ใช้หาสาขาที่ใกล้จุดปักหมุดที่สุด · เปิดสาขาใหม่ให้เพิ่มที่นี่ */
+  POS:{ '6001':[13.7347227,100.5717561], '6002':[13.7295000,100.5336193], '6003':[13.7120199,100.6080312], '6004':[13.7772433,100.5431125],
+    '6005':[13.7669261,100.4428760], '6006':[13.7711299,100.5726343], '6007':[13.8415493,100.5335445], '6008':[13.6683802,100.6391034],
+    '6009':[13.7533314,100.6860907], '6010':[13.8945769,100.5575378], '6011':[13.7808215,100.5312609], '6012':[13.7650296,100.5993688] },
+  dist(g,code){ const c=this.POS[code]; if(!g||!c) return null; const R=Math.PI/180, x=(g.lng-c[1])*R*Math.cos((g.lat+c[0])/2*R), y=(g.lat-c[0])*R; return Math.round(6371000*Math.hypot(x,y)); },
+  distText(m){ return m<1000 ? m+' ม.' : (m/1000).toFixed(1)+' กม.'; },
+  near(g){ return M.branches().map(b=>({b:b,d:this.dist(g,b.code)})).filter(x=>x.d!=null).sort((a,b)=>a.d-b.d)[0]||null; }
 };
 if(QSC.on()) STA_FORM=[];
 /* เลขสวย ๆ — 2.5 ให้เห็น 2.5 แต่ 5.0 ให้เห็น 5 */
@@ -4239,7 +4249,7 @@ const Form = {
        จำไว้ที่ตัวร่าง ไม่ใช่ตัวแปรลอย เพราะร่างค้างข้ามการปิดแอปได้ */
     if(path==='time') this.s.timeEdited = true;
     if(path==='date') this.s.dateEdited = true;
-    if(path==='branch'){ const b=M.branchOf(val); this.s.bzm=b?b.bzm:'';
+    if(path==='branch'){ const b=M.branchOf(val); this.s.bzm=b?b.bzm:''; delete this.s.branchAuto;
       const el=document.getElementById('bzmShow'); if(el) el.textContent=this.s.bzm||'—';
       /* STA — เปลี่ยนสาขาแล้วผลครั้งก่อนต้องเปลี่ยนตาม
          คะแนนที่กรอกเองไว้เป็นของสาขาเดิม ติดไปสาขาใหม่จะเทียบผิดสาขา จึงล้างทิ้ง */
@@ -4872,10 +4882,25 @@ const Form = {
   qscPaintSec(i){ const el=document.getElementById('staSec'+i); if(!el) return; el.innerHTML=this.qscSec(i); el.classList.toggle('open', this.qscOpen().has(i)); },
   qscGoSec(i){ if(!this.qscOpen().has(i)){ this.qscOpen().add(i); this.qscPaintSec(i); } this.staGo('staSec'+i); },
   qscGo(key){ const f=this.qscFind(key.replace(/\.x$/,'')); if(!f) return; if(!this.qscOpen().has(f.si)){ this.qscOpen().add(f.si); this.qscPaintSec(f.si); } this.staGo('qi-'+f.it.no); const r=document.getElementById('c-'+key); if(r){ r.classList.remove('flash'); void r.offsetWidth; r.classList.add('flash'); } },
-  qscGpsText(){ const g=this.s.gps; return g ? `${g.lat}, ${g.lng} <span style="color:var(--text3)">±${g.acc} ม.</span> · <a href="${QSC.map(g)}" target="_blank" rel="noopener">ดูแผนที่</a>` : '<span style="color:var(--text3)">ยังไม่ได้ปักหมุด</span>'; },
+  qscGpsText(){ const g=this.s.gps; return g ? `${g.lat}, ${g.lng} <span style="color:var(--text3)">±${g.acc} ม.</span> · <a href="${QSC.map(g)}" target="_blank" rel="noopener">ดูแผนที่</a>${this.qscNearText(g)}` : '<span style="color:var(--text3)">ยังไม่ได้ปักหมุด</span>'; },
+  qscNearText(g){
+    const n=QSC.near(g); if(!n) return ''; const s=this.s, far=n.d>500+(g.acc||0), use=`<button class="btn sm" onclick="Form.qscUseNear()">ใช้สาขานี้</button>`;
+    if(s.branch===n.b.name) return `<div class="near"><span>ใกล้ที่สุด <b>${esc(n.b.name)}</b> · ห่าง ${QSC.distText(n.d)}</span>${far?'<span class="w">จุดนี้ไกลจากสาขา ตรวจสอบสาขาอีกครั้ง</span>':''}</div>`;
+    const b=M.branchOf(s.branch), d=b?QSC.dist(g,b.code):null;
+    return `<div class="near"><span>ใกล้ที่สุด <b>${esc(n.b.name)}</b> · ห่าง ${QSC.distText(n.d)}</span>${s.branch?`<span class="w">สาขาที่เลือกไว้${d!=null?'ห่าง '+QSC.distText(d):'ไม่ตรง'}</span>`:''}${use}</div>`;
+  },
+  qscUseNear(){ const n=QSC.near(this.s.gps); if(!n) return; this.set('branch',n.b.name); this.s.branchAuto=true; this.persist(); },
+  /* ปักหมุดแล้วเลือกสาขาที่ใกล้ที่สุดให้ — เฉพาะใบใหม่ที่ยังไม่เลือกสาขา หรือสาขาที่ระบบเลือกให้และยังไม่เริ่มตอบ
+     สาขาที่คนเลือกเอง หรือใบที่ตอบไปแล้ว จะไม่เปลี่ยนให้ แค่เตือน (กันไปปักซ้ำที่อื่นแล้วสาขาเปลี่ยน) */
+  qscAutoBranch(s){
+    if(this.s!==s || this.editing) return;
+    if(s.branch && !(s.branchAuto && !Object.keys(s.marks||{}).length)) return;
+    const n=QSC.near(s.gps); if(!n || n.b.name===s.branch) return;
+    this.qscUseNear(); App.toast('ปักหมุดแล้ว · เลือกสาขาใกล้ที่สุด '+n.b.name);
+  },
   qscPin(){
     const b=document.getElementById('qGpsBtn'), s=this.s; if(b){ b.disabled=true; b.textContent='กำลังหาตำแหน่ง…'; }
-    return QSC.gps().then(g=>{ s.gps=g; this.persist(); App.toast('ปักหมุดแล้ว'); return true; }, e=>{ App.toast(e.message); return false; })
+    return QSC.gps().then(g=>{ s.gps=g; this.persist(); App.toast('ปักหมุดแล้ว'); this.qscAutoBranch(s); return true; }, e=>{ App.toast(e.message); return false; })
       .then(ok=>{ const v=document.getElementById('qGps'); if(v) v.innerHTML=this.qscGpsText(); const b2=document.getElementById('qGpsBtn'); if(b2){ b2.disabled=false; b2.textContent=s.gps?'ปักใหม่':'ปักหมุดตำแหน่ง'; } return ok; });
   },
   /* กล้อง: ถ่ายสดเท่านั้น ประทับสาขา วันเวลา และพิกัดบนรูป · เครื่องที่เปิดกล้องในหน้าไม่ได้ ใช้กล้องของเครื่องแทน */
@@ -5177,7 +5202,7 @@ const Form = {
     if(!rec.createdBy) rec.createdBy = Hub.who();   // จำผู้บันทึกครั้งแรก (ชื่อเล่น+บทบาท) ไว้ตามเดิม
     /* STA — เก็บผลครั้งก่อนติดไปกับใบ รายงานที่เปิดผ่านลิงก์แชร์จะได้เทียบได้เหมือนกัน */
     if(rec.type==='STA') rec.prev = staPrev(rec, true);
-    if(QSC.on() && rec.type==='STA'){ rec.branchCode = Roster.codeOf(rec.branch) || rec.branchCode || ''; rec.qsc = QSC.score(rec.marks); if(!rec.timeEnd) rec.timeEnd = rec.date===new Date(Date.now()+7*3600e3).toISOString().slice(0,10) && nowHM()>=(rec.time||'') ? nowHM() : ''; }
+    if(QSC.on() && rec.type==='STA'){ delete rec.branchAuto; rec.branchCode = Roster.codeOf(rec.branch) || rec.branchCode || ''; rec.qsc = QSC.score(rec.marks); if(!rec.timeEnd) rec.timeEnd = rec.date===new Date(Date.now()+7*3600e3).toISOString().slice(0,10) && nowHM()>=(rec.time||'') ? nowHM() : ''; }
     /* FSQ — เก็บเคสก่อนหน้าติดไปกับใบ (จากระบบ / กรอกเอง / ไม่เคยมี) */
     if(rec.type==='FSQ'){ const pc=fsqPrevRec(rec); rec.prevCase = pc ? fsqCaseSnap(pc) : {src:'none'}; }
     /* ตัดพนักงาน/หัวข้อประเมินที่ว่างเปล่าออกก่อนบันทึก */
