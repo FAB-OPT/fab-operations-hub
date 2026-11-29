@@ -2142,9 +2142,19 @@ const M = {
   get m(){ return DB.master(); },
   branches(){ return this.m.branches; },
   bzms(){ return this.m.bzms; },
-  /* ยามะจัง: ผู้ตรวจ = คนที่ล็อกอินอยู่เสมอ + รายชื่อในข้อมูลหลัก (ถ้ามี) */
+  /* ยามะจัง: ผู้ตรวจ = คนที่ล็อกอินอยู่ + รายชื่อในข้อมูลหลัก
+     แก้หรือลบชื่อคนล็อกอินในหน้าข้อมูลหลัก = จำไว้ใน trainerAlias ({ชื่อบัญชี: ชื่อที่ใช้} · ว่าง = ไม่แสดง) */
+  trainerMe(){ const me=Hub.session() ? Hub.fullName() : '', a=this.m.trainerAlias||{};
+    return Object.prototype.hasOwnProperty.call(a,me) ? a[me] : me; },
   trainers(){ if(Brand.cur!=='yamachan') return this.m.trainers;
-    const me=Hub.session() ? Hub.fullName() : ''; return [...new Set([me,...this.m.trainers].filter(Boolean))]; },
+    return [...new Set([this.trainerMe(),...this.m.trainers].filter(Boolean))]; },
+  /* เปลี่ยน/ลบผู้ตรวจของยามะจังโดยอิงชื่อ ไม่ใช่ลำดับ (แถวแรกอาจเป็นคนล็อกอินซึ่งไม่อยู่ใน m.trainers) */
+  trainerSwap(m,old,v){
+    const me=Hub.session() ? Hub.fullName() : '', mine=this.trainerMe(), a=m.trainerAlias=m.trainerAlias||{};
+    Object.keys(a).forEach(k=>{ if(a[k]===old) a[k]=v; });
+    if(me && old===mine) a[me]=v;
+    m.trainers=[...new Set(m.trainers.map(t=>t===old?v:t).filter(Boolean))];
+  },
   materials(){ return this.m.materials; },
   menus(){ return this.m.menus; },
   list(k){ const a=this.m.lists[k]||[]; return k==='fqaItems' ? a.filter(i=>!FQA_REMOVED.includes(String(i).trim())).map(fqaName).filter((v,i,arr)=>arr.indexOf(v)===i) : a; },
@@ -5719,20 +5729,27 @@ const Master = {
     const n=document.getElementById('ntName').value.trim();
     if(!n) return App.toast('กรุณากรอกชื่อผู้ตรวจ');
     if(M.trainers().includes(n)) return App.toast('มีชื่อนี้อยู่แล้ว');
-    this.save(m=>m.trainers.push(n)); App.toast('เพิ่มผู้ตรวจแล้ว');
+    this.save(m=>{ m.trainers.push(n); }); App.toast('เพิ่มผู้ตรวจแล้ว');
   },
   renameTrainer(i,v){
     v=v.trim(); if(!v) return this.render();
     const old=M.trainers()[i]; if(v===old) return;
-    this.save(m=>m.trainers[i]=v);
+    if(Brand.cur==='yamachan'){
+      if(M.trainers().includes(v)){ App.toast('มีชื่อนี้อยู่แล้ว'); return this.render(); }
+      this.save(m=>M.trainerSwap(m,old,v));
+      Object.values(Form.drafts).forEach(x=>{ if(x&&x.trainer===old) x.trainer=v; });   /* ร่างที่ค้างอยู่ใช้ชื่อใหม่ */
+    } else this.save(m=>m.trainers[i]=v);
     const rs=DB.all(); let c=0; rs.forEach(r=>{ if(r.trainer===old){ r.trainer=v; c++; } });
     if(c) DB.setAll(rs);
     App.toast('เปลี่ยนชื่อผู้ตรวจแล้ว');
   },
   delTrainer(i){
     const t=M.trainers()[i]; if(!t) return; const n=this.used('trainer',t);
+    if(Brand.cur==='yamachan' && M.trainers().length<2) return App.toast('ต้องมีผู้ตรวจอย่างน้อย 1 คน · เพิ่มคนใหม่ก่อน หรือแก้ชื่อในแถวนี้');
     App.confirm({icon:'🗑', title:'ลบผู้ตรวจ', msg:n?`ผู้ตรวจ "${t}" มีรายการตรวจ ${n} รายการ (รายการจะยังอยู่)\nยืนยันลบออกจากรายชื่อ?`:`ลบ "${t}" ออกจากรายชื่อผู้ตรวจ?`, okText:'ลบ', onOk:()=>{
-      this.save(m=>m.trainers.splice(i,1)); App.toast('ลบผู้ตรวจแล้ว'); }});
+      this.save(m=>{ if(Brand.cur==='yamachan'){ M.trainerSwap(m,t,''); const x=M.trainers()[0]||'';
+          Object.values(Form.drafts).forEach(d=>{ if(d&&d.trainer===t) d.trainer=x; }); }
+        else m.trainers.splice(i,1); }); App.toast('ลบผู้ตรวจแล้ว'); }});
   },
 
   /* ---------- วัตถุดิบ / เมนู ---------- */
