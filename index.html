@@ -5218,6 +5218,18 @@ var DEFAULT_SYSTEMS = [{
   startDate: '',
   endDate: '',
   builtIn: true
+}, {
+  id: 'qsc-yamachan',
+  emoji: '🔎',
+  icon: 'icons/checklist.png',
+  name: 'QSC ยามะจัง · ตรวจสาขา',
+  desc: 'ตรวจ Quality · Service · Cleanliness พร้อมรูปและตำแหน่ง · ดูผลย้อนหลังและภาพรวม',
+  url: '',                       // internal route → modules/qsc-yamachan.html
+  visibleBranches: [],
+  hideFromAllBranches: true,     // ช่วงแรกเปิดเฉพาะทีมบริหาร · เปิดให้สาขาได้ที่หน้าจัดการระบบ
+  startDate: '',
+  endDate: '',
+  builtIn: true
 }];
 
 function _injectBuiltInSystems_() {
@@ -5230,6 +5242,11 @@ function _injectBuiltInSystems_() {
   DEFAULT_SYSTEMS.forEach(function(def){
     var existing = SYSTEMS.find(function(x){ return x.id === def.id; });
     if (!existing) {
+      /* QSC ยามะจัง: ยังไม่เคยตั้งผู้มองเห็น = ใช้รายชื่อเดียวกับการ์ด Checklist ยามะจัง */
+      if (def.id === 'qsc-yamachan') {
+        var _ckY = SYSTEMS.find(function(x){ return x.id === 'checklist-yamachan'; });
+        if (_ckY && _ckY.visibleUsers) def = Object.assign({}, def, { visibleUsers: _ckY.visibleUsers.slice() });
+      }
       SYSTEMS.unshift(def);
     } else {
       // mark existing as built-in (กัน admin-added duplicate)
@@ -5570,7 +5587,7 @@ function _menuSkeletonHTML() {
 var HUB_BRAND_OF = {
   'checklist-santafe':'santafe', 'fqa-visit-santafe':'santafe',
   'checklist-jaedaeng':'jaedaeng', 'fqa-visit':'jaedaeng',
-  'checklist-yamachan':'yamachan'
+  'checklist-yamachan':'yamachan', 'qsc-yamachan':'yamachan'
 };
 function _hubAccent(sysId, name) {
   var hay = String(sysId || '') + ' ' + String(name || '');
@@ -5899,6 +5916,7 @@ function openSystem(systemId) {
   if (systemId === 'kitchen-order')     { goToHubModule('kitchen-order.html'); return; }
   if (systemId === 'customer-feedback') { goToHubModule('customer-feedback.html'); return; }
   if (systemId === 'planner-opt-tr')    { goToHubModule('planner.html'); return; }
+  if (systemId === 'qsc-yamachan')      { goToHubModule('qsc-yamachan.html'); return; }
   if (systemId === 'planner-booth' || systemId === 'booth-desk') { goToHubModule('booth.html'); return; }
   if (systemId === 'santafe-sales-report') {
     // SSO: re-save session → navigate same-tab → Santa Fe Sales Report อ่าน fab_session
@@ -7027,6 +7045,21 @@ var PERM_SYSTEMS = {
       { id: 'desk-register', group: 'desk', label: '➕ ลงทะเบียนงาน / แก้ไขงาน / บันทึกความคืบหน้า / แนบสลิป',         roles: ['admin','support'] },
       { id: 'desk-sales',    group: 'desk', label: '💰 ลงยอดขายรายวันและต้นทุน (P&L)',                                 roles: ['admin','support'] },
       { id: 'desk-admin',    group: 'desk', label: '⚙️ เมนู & BOM · ต้นทุนคงที่ · เปิดแก้ไขงานที่ล็อก',                 roles: ['admin'] }
+    ]
+  },
+  /* ค่าตั้งต้นต้องตรงกับ DEF ใน modules/qsc-yamachan.html */
+  qscyama: {
+    label: '🔎 QSC ยามะจัง · ตรวจสาขา',
+    groups: [
+      { id: 'menu',   label: 'ตรวจและดูผล' },
+      { id: 'danger', label: 'ลบผลตรวจ' }
+    ],
+    actions: [
+      { id: 'inspect',  group: 'menu',   label: '📝 ตรวจสาขาและส่งผล',                        roles: ['admin','support','bzm'] },
+      { id: 'view-own', group: 'menu',   label: '📄 ดูผลของสาขาตัวเอง (BZM = สาขาที่ดูแล)',      roles: ['branch','bzm'] },
+      { id: 'view-all', group: 'menu',   label: '📊 ดูผลทุกสาขา',                            roles: ['admin','support','coo','vp'] },
+      { id: 'export',   group: 'menu',   label: '⬇ ดาวน์โหลดผล (CSV)',                       roles: ['admin','support','coo','vp','bzm'] },
+      { id: 'delete',   group: 'danger', label: '🗑 ลบผลตรวจ (ซ่อนจากทุกหน้า)',               roles: ['admin'], danger: true }
     ]
   }
 };
