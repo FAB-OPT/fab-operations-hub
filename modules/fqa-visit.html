@@ -2484,7 +2484,7 @@ const HubBranches = {
       .filter(c=> pre.some(p=>String(c).startsWith(p)) && st[c]!=='closed')
       .sort()
       .map(c=> Brand.cur==='yamachan'
-        ? {name:String(names[c]||c).trim(), code:c, bzm:bzmFullName(bz[c])}   /* ยามะจังไม่โชว์รหัสสาขา · รหัสเก็บแยกไว้จับคู่ */
+        ? {name:ymName(names[c]||c), code:c, bzm:bzmFullName(bz[c])}   /* ยามะจังไม่โชว์รหัสสาขา · รหัสเก็บแยกไว้จับคู่ */
         : {name:`${c} ${names[c]}`.trim(), bzm:bzmFullName(bz[c])});
   },
 
@@ -2527,6 +2527,7 @@ const HubBranches = {
     const rs=DB.all(); let c=0;
     if(Brand.cur==='yamachan') rs.forEach(r=>{   /* ชื่อสาขาในใบตามทะเบียนเสมอ แม้เปลี่ยนชื่อ (จับจากรหัส) */
       const old=/^(60\d\d)\s+(.+)$/.exec(r.branch||''); if(old) r.branchCode=r.branchCode||old[1];
+      if(r.branch && r.branch!==ymName(r.branch)){ r.branch=ymName(r.branch); c++; }
       const b=r.branchCode && branches.find(x=>x.code===r.branchCode); if(b && r.branch!==b.name){ r.branch=b.name; c++; } });
     rs.forEach(r=>{ const z=map[r.branch]; if(z && r.bzm!==z){ r.bzm=z; c++; } });
     if(c) DB.setAll(rs);
@@ -4227,7 +4228,7 @@ const Form = {
   flushDraft(){ clearTimeout(this._pt); this._pt=null;
     return fqaIdbSet(this.dkey(), this.drafts).then(ok=>{ if(!ok && !this._quotaWarned){ this._quotaWarned=true; App.toast('เก็บร่างลงเครื่องไม่ได้ — กดบันทึกผลการตรวจก่อนปิดหน้านี้'); } return ok; }); },
   async loadQsc(){ const d=await fqaIdbGet(this.dkey()); if(d&&typeof d==='object'){ this.drafts=d;
-    Object.values(d).forEach(x=>{ if(x&&x.branch) x.branch=String(x.branch).replace(/^60\d\d\s+/,''); }); } },
+    Object.values(d).forEach(x=>{ if(x&&x.branch) x.branch=ymName(x.branch); }); } },
   load(){ try{ const d=JSON.parse(localStorage.getItem(this.dkey())||'null'); if(d&&typeof d==='object') this.drafts=d; }catch(e){} },
 
   set(path,val){
@@ -4902,7 +4903,7 @@ const Form = {
   qscStamp(src,w,h){
     const s=this.s, no=this._qNo, f=this.qscFind(no), sc=Math.min(1,1100/Math.max(w,h)), W=Math.round(w*sc), H=Math.round(h*sc), cv=document.createElement('canvas'); cv.width=W; cv.height=H;
     const x=cv.getContext('2d'); x.drawImage(src,0,0,W,H);
-    const fs=Math.max(13,Math.round(W/46)), L=['QSC ยามะจัง · '+(s.branch||'ยังไม่เลือกสาขา')+' · ข้อ '+no, fmtDMY(new Date(Date.now()+7*3600e3).toISOString())+' '+nowHM()+(s.gps?' · '+s.gps.lat+', '+s.gps.lng:'')], bh=fs*1.45*L.length+fs*.8;
+    const fs=Math.max(13,Math.round(W/46)), L=['QSC · '+(s.branch||'ยามะจัง ยังไม่เลือกสาขา')+' · ข้อ '+no, fmtDMY(new Date(Date.now()+7*3600e3).toISOString())+' '+nowHM()+(s.gps?' · '+s.gps.lat+', '+s.gps.lng:'')], bh=fs*1.45*L.length+fs*.8;
     x.fillStyle='rgba(0,0,0,.55)'; x.fillRect(0,H-bh,W,bh); x.fillStyle='#fff'; x.font='600 '+fs+'px Sarabun, sans-serif'; x.textBaseline='top';
     L.forEach((t,i)=>x.fillText(t,fs*.6,H-bh+fs*.4+i*fs*1.45));
     s.photos.push({group:'รายข้อ', item:no, caption:no+' · '+String(f?f.it.text:'').slice(0,90), data:cv.toDataURL('image/jpeg',.7)});
@@ -5286,6 +5287,8 @@ const plans = ()=> fvScopeToMine(DB.all().filter(r=>r.type==='PLAN'));
 const addDaysISO = (iso,n)=>{ const d=new Date(iso+'T00:00:00'); d.setDate(d.getDate()+n); return d.toISOString().slice(0,10); };
 /* คีย์เทียบสาขา — ยึด "รหัสสาขา" นำหน้า (เช่น 4005) ถ้ามี ไม่งั้นใช้ชื่อแบบตัดช่องว่าง
    กันปัญหาชื่อสะกดต่างเล็กน้อยระหว่างแผนกับผลตรวจ เช่น "จุ่มนัว" vs "จุ่มนัวร์" */
+/* ชื่อสาขายามะจังที่ใช้แสดง = "Yamachan <ชื่อสาขา>" ไม่มีรหัส (ใช้ซ้ำกับชื่อที่เติมแล้วได้) */
+const ymName = n => { const t=String(n||'').trim().replace(/^60\d\d\s+/,'').replace(/^yamachan\s+/i,''); return t ? 'Yamachan '+t : ''; };
 const branchKey = name => { const s=String(name||'').trim(); const m=s.match(/^(\d{3,6})\b/);
   if(!m && Brand.cur==='yamachan'){ const b=M.branchOf(s); if(b && b.code) return 'c'+b.code; }
   return m ? 'c'+m[1] : s.replace(/\s+/g,'').toLowerCase(); };
