@@ -2212,7 +2212,8 @@ const Roster = {
     if(/^\s*service|บริการ/i.test(t)) return 'srv';
     return '';
   },
-  codeOf(branch){ const m=String(branch||'').match(/^(\d{3,6})\b/); return m?m[1]:''; },
+  codeOf(branch){ const m=String(branch||'').match(/^(\d{3,6})\b/); if(m) return m[1];
+    if(Brand.cur==='yamachan'){ const b=M.branchOf(branch); return (b&&b.code)||''; } return ''; },
   init(){
     try{ const o=JSON.parse(localStorage.getItem(this.LS)||'null'); if(o && Array.isArray(o.d)){ this.list=o.d; this.t=o.t||0; } }catch(e){}
     if(!this.list.length || Date.now()-this.t>this.TTL) this.refresh();
@@ -2472,7 +2473,9 @@ const HubBranches = {
     return Object.keys(names)
       .filter(c=> pre.some(p=>String(c).startsWith(p)) && st[c]!=='closed')
       .sort()
-      .map(c=>({name:`${c} ${names[c]}`.trim(), bzm:bzmFullName(bz[c])}));
+      .map(c=> Brand.cur==='yamachan'
+        ? {name:String(names[c]||c).trim(), code:c, bzm:bzmFullName(bz[c])}   /* ยามะจังไม่โชว์รหัสสาขา · รหัสเก็บแยกไว้จับคู่ */
+        : {name:`${c} ${names[c]}`.trim(), bzm:bzmFullName(bz[c])});
   },
 
   /* แปลงข้อมูลดิบของฮับ → [{name,bzm}] ตามแบรนด์ปัจจุบัน */
@@ -2512,6 +2515,9 @@ const HubBranches = {
     DB.setMaster(m);
     const map={}; branches.forEach(b=>map[b.name]=b.bzm);
     const rs=DB.all(); let c=0;
+    if(Brand.cur==='yamachan') rs.forEach(r=>{   /* ชื่อสาขาในใบตามทะเบียนเสมอ แม้เปลี่ยนชื่อ (จับจากรหัส) */
+      const old=/^(60\d\d)\s+(.+)$/.exec(r.branch||''); if(old) r.branchCode=r.branchCode||old[1];
+      const b=r.branchCode && branches.find(x=>x.code===r.branchCode); if(b && r.branch!==b.name){ r.branch=b.name; c++; } });
     rs.forEach(r=>{ const z=map[r.branch]; if(z && r.bzm!==z){ r.bzm=z; c++; } });
     if(c) DB.setAll(rs);
     this.lastSync[Brand.cur]=new Date();
@@ -4210,7 +4216,8 @@ const Form = {
   },400); },
   flushDraft(){ clearTimeout(this._pt); this._pt=null;
     return fqaIdbSet(this.dkey(), this.drafts).then(ok=>{ if(!ok && !this._quotaWarned){ this._quotaWarned=true; App.toast('เก็บร่างลงเครื่องไม่ได้ — กดบันทึกผลการตรวจก่อนปิดหน้านี้'); } return ok; }); },
-  async loadQsc(){ const d=await fqaIdbGet(this.dkey()); if(d&&typeof d==='object') this.drafts=d; },
+  async loadQsc(){ const d=await fqaIdbGet(this.dkey()); if(d&&typeof d==='object'){ this.drafts=d;
+    Object.values(d).forEach(x=>{ if(x&&x.branch) x.branch=String(x.branch).replace(/^60\d\d\s+/,''); }); } },
   load(){ try{ const d=JSON.parse(localStorage.getItem(this.dkey())||'null'); if(d&&typeof d==='object') this.drafts=d; }catch(e){} },
 
   set(path,val){
@@ -4297,7 +4304,7 @@ const Form = {
               ${M.trainers().map(t=>`<option ${t===s.trainer?'selected':''}>${esc(t)}</option>`).join('')}
             </select></div>
           ${sta?`<div class="fld"><label class="lbl">${QSC.on()?'ผู้รับการตรวจ':'Duty Manager'}</label>
-            <input class="inp" list="rl-mgr" autocomplete="off" placeholder="${attr(Roster.ph(s.branch,'mgr','ชื่อผู้จัดการกะที่อยู่ในร้าน'))}" value="${attr(s.dutyManager||'')}" oninput="Form.staDuty(this.value,event)"></div>`:''}
+            <input class="inp" list="rl-mgr" autocomplete="off" ${QSC.on()?'aria-label="ผู้รับการตรวจ"':`placeholder="${attr(Roster.ph(s.branch,'mgr','ชื่อผู้จัดการกะที่อยู่ในร้าน'))}"`} value="${attr(s.dutyManager||'')}" oninput="Form.staDuty(this.value,event)"></div>`:''}
         </div>
         ${QSC.on()?`<div class="fld" style="margin-top:14px"><label class="lbl">ตำแหน่งที่ตรวจ</label><div class="qgps">
           <div class="inp v" id="qGps">${this.qscGpsText()}</div>
@@ -5159,7 +5166,7 @@ const Form = {
     if(!rec.createdBy) rec.createdBy = Hub.who();   // จำผู้บันทึกครั้งแรก (ชื่อเล่น+บทบาท) ไว้ตามเดิม
     /* STA — เก็บผลครั้งก่อนติดไปกับใบ รายงานที่เปิดผ่านลิงก์แชร์จะได้เทียบได้เหมือนกัน */
     if(rec.type==='STA') rec.prev = staPrev(rec, true);
-    if(QSC.on() && rec.type==='STA'){ rec.qsc = QSC.score(rec.marks); if(!rec.timeEnd) rec.timeEnd = rec.date===new Date(Date.now()+7*3600e3).toISOString().slice(0,10) && nowHM()>=(rec.time||'') ? nowHM() : ''; }
+    if(QSC.on() && rec.type==='STA'){ rec.branchCode = Roster.codeOf(rec.branch) || rec.branchCode || ''; rec.qsc = QSC.score(rec.marks); if(!rec.timeEnd) rec.timeEnd = rec.date===new Date(Date.now()+7*3600e3).toISOString().slice(0,10) && nowHM()>=(rec.time||'') ? nowHM() : ''; }
     /* FSQ — เก็บเคสก่อนหน้าติดไปกับใบ (จากระบบ / กรอกเอง / ไม่เคยมี) */
     if(rec.type==='FSQ'){ const pc=fsqPrevRec(rec); rec.prevCase = pc ? fsqCaseSnap(pc) : {src:'none'}; }
     /* ตัดพนักงาน/หัวข้อประเมินที่ว่างเปล่าออกก่อนบันทึก */
@@ -5269,7 +5276,9 @@ const plans = ()=> fvScopeToMine(DB.all().filter(r=>r.type==='PLAN'));
 const addDaysISO = (iso,n)=>{ const d=new Date(iso+'T00:00:00'); d.setDate(d.getDate()+n); return d.toISOString().slice(0,10); };
 /* คีย์เทียบสาขา — ยึด "รหัสสาขา" นำหน้า (เช่น 4005) ถ้ามี ไม่งั้นใช้ชื่อแบบตัดช่องว่าง
    กันปัญหาชื่อสะกดต่างเล็กน้อยระหว่างแผนกับผลตรวจ เช่น "จุ่มนัว" vs "จุ่มนัวร์" */
-const branchKey = name => { const s=String(name||'').trim(); const m=s.match(/^(\d{3,6})\b/); return m ? 'c'+m[1] : s.replace(/\s+/g,'').toLowerCase(); };
+const branchKey = name => { const s=String(name||'').trim(); const m=s.match(/^(\d{3,6})\b/);
+  if(!m && Brand.cur==='yamachan'){ const b=M.branchOf(s); if(b && b.code) return 'c'+b.code; }
+  return m ? 'c'+m[1] : s.replace(/\s+/g,'').toLowerCase(); };
 /* ══════════ ขอบเขตของ BZM — เห็นเฉพาะสาขาที่ตัวเองดูแล ══════════
    ฮับตั้ง sessionStorage.fab_role='admin' ให้ทีมบริหารทุกคน จึงเชื่อค่านั้นไม่ได้
    ต้องอ่าน role จริงจาก fab_session (เหมือนที่ Hub.isAdmin ทำ)
