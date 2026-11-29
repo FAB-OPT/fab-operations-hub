@@ -522,12 +522,14 @@ const FC_ROWS=[["foodPct","ต้นทุนอาหาร (% ของยอ�
   ["otHours","OT","ชม./คน/วัน","ตามที่ร้านกำหนด"],["otRate","อัตรา OT","เท่าของค่าแรงรายชั่วโมง","1.5 เท่าตามกฎหมายแรงงาน"],
   ["allowance","เบี้ยเลี้ยง","บาท/คน/วัน","ตามที่ร้านกำหนด"],["hotelRoom","ค่าที่พัก","บาท/ห้อง/คืน","คิดทุกคืนเท่ากับจำนวนวันงาน"],
   ["perRoom","พักห้องละ","คน","ตามที่ร้านกำหนด"],["transport","ค่ารถขนส่ง","บาท/งาน","โดยประมาณ"],["other","ค่าอื่น ๆ","บาท/งาน","ค่าน้ำแข็ง, ค่าขนส่งของระหว่างวัน"]];
+/* ค่าแรง / OT / เบี้ยเลี้ยง ตั้งในแท็บ ค่าแรง (modules/booth-wage.html) ไม่โชว์ในตาราง Fixed cost */
+const WAGE_KEYS=["wage","otHours","otRate","allowance"];
 const fcNow=()=>({...FC_DEFAULT,...(S.fc||{})});
 const INLINE_FC_BRANDS=["tsc"];
 const inlineFc=()=>INLINE_FC_BRANDS.includes(S.brand);
 const blankFc=()=>Object.fromEntries(FC_ROWS.map(([k])=>[k,null]));
 const formFc=e=>inlineFc()?(e.feasFc||blankFc()):fcNow();
-const fcMissing=()=>!S.fc||FC_ROWS.some(([k])=>S.fc[k]===null||S.fc[k]===undefined||S.fc[k]==="");
+const fcMissing=()=>!S.fc||FC_ROWS.some(([k])=>!WAGE_KEYS.includes(k)&&(S.fc[k]===null||S.fc[k]===undefined||S.fc[k]===""));
 const TSC_LINES=[["personnel","ค่าใช้จ่ายบุคลากร / COL / ที่พัก / น้ำมันรถ"],["rent","ค่าเช่าพื้นที่บูธ"],["setup","Set up / ก่อสร้างติดตั้งสถานที่บูธ"],["pos","ค่าเช่า POS"],["coffee","ค่าเช่าเครื่องกาแฟ"],["media","ค่าผลิตสื่อตกแต่งบูธ"],["equip","ค่าเช่าอุปกรณ์"],["lpg","LPG / แก๊ส"],["carRent","ค่าเช่ารถ"],["transport","ค่ารถขนของ"]];
 function calcFeasLines(e){
   const fe=e.feas||{},L=fe.lines||{},days=sortedDates(e).length||1,vatIn=e.vatIncluded!==false;
@@ -1862,9 +1864,8 @@ function fcPanel(atEnd){
     <div class="row" style="justify-content:space-between"><div><h2>Fixed cost Booth</h2><p class="muted" style="margin:2px 0 0;font-size:.85rem">ใช้คำนวณ Feasibility ของงาน Booth ในแบรนด์ ${esc(BRANDS[S.brand].name)}${fcMissing()?" · ยังกรอกไม่ครบ":""}</p></div>
       ${S.isAdmin?`<button class="btn small" id="saveFc" type="button">บันทึก Fixed cost</button>`:""}</div>
     <div class="tbl-wrap"><table class="rt"><thead><tr><th>รายการ</th><th class="r">ค่า</th><th>หน่วย</th><th>ที่มา</th></tr></thead><tbody>
-    ${FC_ROWS.map(([k,l,u,src])=>`<tr><td>${l}</td><td class="r"><input id="fc-${k}" type="number" step="any" value="${f[k]===null||f[k]===undefined||f[k]===""?"":k==="foodPct"?+(n(f[k])*100).toFixed(4):esc(f[k])}" placeholder="กรอก" style="width:110px;text-align:right" ${dis}></td><td class="muted">${u}</td><td class="muted">${src}</td></tr>`).join("")}
-    <tr class="total"><td>ค่า OT ต่อชั่วโมง (คำนวณ)</td><td class="r num">${fmt(n(f.wage)/8*n(f.otRate),3)}</td><td class="muted">บาท</td><td class="muted">ค่าแรงต่อวัน ÷ 8 ชม. × อัตรา OT</td></tr>
-    </tbody></table></div></section>`;
+    ${FC_ROWS.filter(([k])=>!WAGE_KEYS.includes(k)).map(([k,l,u,src])=>`<tr><td>${l}</td><td class="r"><input id="fc-${k}" type="number" step="any" value="${f[k]===null||f[k]===undefined||f[k]===""?"":k==="foodPct"?+(n(f[k])*100).toFixed(4):esc(f[k])}" placeholder="กรอก" style="width:110px;text-align:right" ${dis}></td><td class="muted">${u}</td><td class="muted">${src}</td></tr>`).join("")}
+    </tbody></table></div><p class="muted" style="margin:0;font-size:.82rem">ค่าแรง OT และเบี้ยเลี้ยง แยกไปอยู่แท็บ “ค่าแรง” (เฉพาะ BZM และแอดมิน)</p></section>`;
   return html;
 }
 /* menus & BOM */
@@ -2269,10 +2270,10 @@ function bind(){
   /* menus */
   if(S.view==="menus"){
     if($("#saveFc"))$("#saveFc").onclick=async()=>{
-      const body={};FC_ROWS.forEach(([k])=>{const raw=$("#fc-"+k).value.trim();if(raw===""){body[k]=null;return}const v=n(raw);body[k]=k==="foodPct"?v/100:v});
+      const body={};FC_ROWS.forEach(([k])=>{if(WAGE_KEYS.includes(k))return;const raw=$("#fc-"+k).value.trim();if(raw===""){body[k]=null;return}const v=n(raw);body[k]=k==="foodPct"?v/100:v});
       if(body.foodPct!==null&&!(body.foodPct<1)){toast("ต้นทุนอาหารต้องน้อยกว่า 100%");return}
       body.updatedAt=new Date().toISOString();
-      if(await write(()=>S.db.doc(base+"/settings/booth").set(body),"บันทึก Fixed cost แล้ว")){S.fc=body;render()}};
+      if(await write(()=>S.db.doc(base+"/settings/booth").set(body),"บันทึก Fixed cost แล้ว")){S.fc={...(S.fc||{}),...body};render()}};
     on("[data-editmenu]","click",ev=>{S.draft=null;S.editMenu=ev.currentTarget.dataset.editmenu;render()});
     if($("#bomImpBtn"))$("#bomImpBtn").onclick=()=>$("#bomImpFile").click();
     if($("#bomImpFile"))$("#bomImpFile").onchange=async ev=>{const f=ev.target.files[0];ev.target.value="";if(!f)return;

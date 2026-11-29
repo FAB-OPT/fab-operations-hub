@@ -65,12 +65,14 @@ body{display:flex;flex-direction:column;background:var(--bg)}
   var DEF = { 'desk-view': ['admin', 'coo', 'support'], 'desk-register': ['admin', 'support'], 'desk-sales': ['admin', 'support'], 'desk-admin': ['admin'] };
   var canDesk = false;
 
+  /* ค่าแรงพนักงาน: เฉพาะ BZM และแอดมิน (หน้า booth-wage.html ถาม PIN ซ้ำอีกชั้น) */
+  var DEF_WAGE = { 'desk-wage': ['admin', 'bzm'] };
   var DEF_MGR = { 'manage-team': ['admin'] };
-  var canMgr = false, deskAdmin = false, activeTab = 'cal';
+  var canMgr = false, deskAdmin = false, canWage = false, activeTab = 'cal';
 
   /* แท็บบนแถบ: ปฏิทิน (Plan งาน) · Dashboard (งานทั้งหมด / กรอกยอดขาย / แจ้งเตือน อยู่ในแถบซ้ายของหน้านี้) · เมนู & BOM · ทีม / หมวด */
   function paintNav() {
-    var items = [['cal', 'ปฏิทิน', true], ['dash', 'Dashboard', canDesk], ['menus', 'เมนู & BOM', deskAdmin], ['mgr', 'ทีม / หมวด', canMgr]].filter(function (x) { return x[2]; });
+    var items = [['cal', 'ปฏิทิน', true], ['dash', 'Dashboard', canDesk], ['menus', 'เมนู & BOM', deskAdmin], ['wage', 'ค่าแรง', canWage], ['mgr', 'ทีม / หมวด', canMgr]].filter(function (x) { return x[2]; });
     var nav = $('nav');
     nav.hidden = items.length < 2;
     nav.innerHTML = items.map(function (x) { return '<button class="tab" role="tab" data-k="' + x[0] + '" aria-selected="' + (x[0] === activeTab) + '">' + x[1].replace(/&/g, '&amp;') + '</button>'; }).join('');
@@ -81,6 +83,7 @@ body{display:flex;flex-direction:column;background:var(--bg)}
     if (k === 'cal') { closeOv(true); toPlan({ bs: 'close-mgr' }); setActive('cal'); return; }
     if (k === 'mgr') { closeOv(false); toPlan({ bs: 'open-mgr' }); setActive('mgr'); return; }
     toPlan({ bs: 'close-mgr' });
+    if (k === 'wage') { if (canWage) { showOv('ค่าแรงพนักงาน', 'booth-wage.html', true, true); setActive('wage'); } return; }
     showOv(k === 'menus' ? 'เมนู & BOM' : k === 'events' ? 'งาน & P&L' : 'Dashboard', 'New/index.html?embed=1&view=' + k, true, true);
     setActive(k);
   }
@@ -94,7 +97,7 @@ body{display:flex;flex-direction:column;background:var(--bg)}
   function closeOv(refresh) {
     $('addOv').hidden = true; $('fAdd').src = 'about:blank';
     if (refresh) toPlan({ bs: 'refresh' });   /* Plan ดึงงานที่เพิ่ม/แก้ใหม่ */
-    if (activeTab === 'dash' || activeTab === 'events' || activeTab === 'menus') setActive('cal');
+    if (activeTab === 'dash' || activeTab === 'events' || activeTab === 'menus' || activeTab === 'wage') setActive('cal');
   }
   $('addX').onclick = function () { closeOv(true); };
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('addOv').hidden) closeOv(true); });
@@ -119,6 +122,7 @@ body{display:flex;flex-direction:column;background:var(--bg)}
     canDesk = Object.keys(DEF).some(function (k) { return H.can('plannerbooth', k, DEF); });
     deskAdmin = H.can('plannerbooth', 'desk-admin', DEF);
     canMgr = H.can('plannerbooth', 'manage-team', DEF_MGR);
+    canWage = H.can('plannerbooth', 'desk-wage', DEF_WAGE);
     /* สิทธิ์ในระบบนี้ ต่อท้ายชื่อบนแถบเดียวกัน (เดิมอยู่บนแถบที่สองของแอป) */
     var P = function (k) { return H.can('plannerbooth', k, DEF); };
     var role = !canDesk ? '' : deskAdmin ? 'Admin' : P('desk-register') && P('desk-sales') ? 'ทั้งสองทีม' : P('desk-register') ? 'ทีมลงทะเบียนงาน' : P('desk-sales') ? 'Ops.Team' : 'ดูอย่างเดียว';
