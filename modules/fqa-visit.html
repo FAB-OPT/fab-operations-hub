@@ -4268,6 +4268,8 @@ const Form = {
   refreshClock(){
     const d = this.drafts[this.type];
     if(!d || this.editing) return;
+    /* ใบ QSC ตรวจนานและเปิดกล้องสลับไปมา เริ่มตอบแล้วเวลาเริ่มต้องหยุดเดิน ไม่งั้นเลยเวลาเสร็จที่กรอกไว้จนบันทึกไม่ได้ */
+    if(QSC.on() && Object.keys(d.marks||{}).length) return;
     let ch = false;
     if(!d.timeEdited && d.time !== nowHM()){ d.time = nowHM(); ch = true; }
     if(!d.dateEdited && d.date !== todayISO()){ d.date = todayISO(); ch = true; }
@@ -5193,7 +5195,35 @@ const Form = {
     if(noCap>=0) return `กรุณาใส่คำอธิบายรูปที่ ${noCap+1}`;
     return '';
   },
+  /* ใบ QSC: รวมทุกอย่างที่ยังขาดไว้หน้าเดียว กดแล้วพาไปที่ช่องนั้น */
+  qscMissing(){
+    const s=this.s, out=[], need=v=>!String(v==null?'':v).trim(), add=(t,go)=>out.push({t:t,go:go}), top="scrollTo({top:0,behavior:'smooth'})";
+    if(!QSC.ok){ add('หัวข้อตรวจยังโหลดไม่เสร็จ ตรวจสอบอินเทอร์เน็ตแล้วเปิดหน้านี้ใหม่',top); return out; }
+    if(need(s.date)) add('วันที่ตรวจ',top);
+    if(need(s.time)) add('เวลาเริ่ม',top);
+    if(s.timeEnd && s.time && s.timeEnd < s.time) add(`เวลาเสร็จ ${s.timeEnd} อยู่ก่อนเวลาเริ่ม ${s.time}`,top);
+    if(need(s.branch)) add('เลือกสาขา',top);
+    if(need(s.trainer)) add('ผู้ตรวจ',top);
+    if(need(s.dutyManager)) add('ผู้รับการตรวจ',top);
+    if(!s.gps) add('ปักหมุดตำแหน่งที่ตรวจ (กดปุ่มปักหมุด แล้วอนุญาตตำแหน่งในเบราว์เซอร์)',top);
+    const L=this.qscCells();
+    STA_FORM.forEach((S,si)=>{ const un=L.filter(c=>c.si===si && !c.mark); if(un.length) add(`หมวด ${un[0].it.no.replace(/-.*/,'')} · ยังไม่ตอบ ${un.length} ข้อ: ${un.slice(0,6).map(c=>c.it.no).join(', ')}${un.length>6?' …':''}`,`Form.qscGo('${un[0].key}')`); });
+    L.filter(c=>c.mark==='fail' && !this.qscPhotos(c.it.no).length).forEach(c=>add(`ข้อ ${c.it.no} ไม่ผ่าน ยังไม่มีรูป`,`Form.qscGo('${c.key}')`));
+    const nc=(s.photos||[]).filter(x=>!String(x.caption||'').trim()).length; if(nc) add(`รูปประกอบ ${nc} รูปยังไม่มีคำอธิบาย`,"document.getElementById('phInput').closest('.card').scrollIntoView({behavior:'smooth'})");
+    const pp=String(s.prevPct==null?'':s.prevPct).trim(); if(pp!=='' && !(parseFloat(pp)>=0 && parseFloat(pp)<=100)) add('คะแนนครั้งก่อนต้องเป็น 0-100',top);
+    return out;
+  },
   submit(){
+    try{ return this.submit_(); }
+    catch(e){ console.error(e); App.mustFix('บันทึกไม่สำเร็จ — งานยังอยู่ในฟอร์ม','ระบบขัดข้อง <b>'+esc((e&&e.message)||e)+'</b><br>ข้อมูลที่กรอกไว้ยังอยู่ครบ ถ่ายภาพหน้านี้ส่งผู้ดูแลระบบ','ลองบันทึกอีกครั้ง',()=>this.submit()); }
+  },
+  submit_(){
+    if(QSC.on() && this.type==='STA'){
+      const ms=this.qscMissing();
+      if(ms.length){ this._miss=ms;
+        return App.modal('ยังบันทึกไม่ได้ ขาด '+ms.length+' รายการ','<p class="hint" style="margin:0 0 12px">กดที่รายการเพื่อไปที่ช่องนั้น · ข้อมูลที่กรอกไว้ยังอยู่ครบ</p><div style="display:flex;flex-direction:column;gap:8px">'
+          + ms.map((m,i)=>`<button class="btn" style="width:100%;min-height:44px;height:auto;justify-content:space-between;text-align:left;white-space:normal" onclick="App.closeModal();setTimeout(()=>{${esc(m.go)}},120)"><span>${esc(m.t)}</span><span aria-hidden="true">›</span></button>`).join('')+'</div>'); }
+    }
     const err=this.validate();
     if(err) return App.toast(err);
     const rec=JSON.parse(JSON.stringify(this.s));
