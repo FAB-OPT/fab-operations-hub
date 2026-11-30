@@ -947,7 +947,9 @@ const teamVis=()=>(seeAll?team:team.filter(n=>n===owner)).slice().sort((a,b)=>pe
 /* สิทธิ์ตั้งได้ที่หน้า "สิทธิ์ปุ่มแต่ละระบบ" ของฮับ (ค่าตั้งต้นด้านล่างต้องตรงกับที่ฮับนิยามไว้) */
 const PLANNER_PERM_DEFAULTS={'view-all':['admin','coo','support'],'add-own':['admin','support'],'edit-all':['admin'],'manage-jobs':['admin'],'manage-team':['admin']};
 let canEditAll=false, canAddOwn=false;
-const canEditPlan=p=>canEditAll||(canAddOwn&&!!owner&&p.person===owner);
+/* พนักงานบูธไม่มีรหัสเข้าฮับ: ใครลงแผนได้ก็ลง แก้ และลบให้พนักงานได้ทุกคน */
+const canEditPlan=p=>canWrite&&!!p;
+const peopleOpts=p=>p&&p.person&&!team.includes(p.person)?team.concat(p.person):team;   /* คนที่ออกจากทีมแล้วแต่มีแผนเดิม ยังแก้ได้ */
 /* คนที่ผูกกับระบบ Visit: ชื่อผู้ตรวจ (trainer) และแบรนด์ที่ล็อกไว้ */
 const HUB_CONFIG_URL='https://script.google.com/macros/s/AKfycbyjGvhSuDrnnOkWdwoq4CsR5jM3__lp58ZWe_BjcrxDIoOtnlFaiEdKUXX10EANUFCRXA/exec';
 const VISIT_OWNER={'กาย':{trainer:'กันตภณ ลาภมงคลนาวิน',brand:'santafe'},'ฟาง':{trainer:'วัชระ อารีเอื้อ',brand:'jaedaeng'},'พี่หนิง':{trainer:'ไพรวัลย์ กิ่งทุม',brand:'jaedaeng'}};
@@ -990,7 +992,7 @@ function syncBranchField(p){
   $('fTitle').closest('.field').hidden=isVisit;
   $('fPlace').closest('.field').hidden=isVisit;
   /* หมวด Visit เลือกได้เฉพาะคนที่ผูกกับระบบ Visit (กาย ฟาง พี่หนิง) */
-  const base=canMgr?team:[owner].filter(Boolean);
+  const base=peopleOpts(p);
   const names=isVisit?base.filter(n=>VISIT_OWNER[n]||LOCAL_VISIT[n]):base;
   const cur=p?p.person:$('fPerson').value;
   $('fPerson').innerHTML=names.map(n=>`<option ${cur===n?'selected':''}>${esc(n)}</option>`).join('');
@@ -1705,8 +1707,8 @@ function openPlanDlg(id,dateIso){
   $('dsheet').hidden=true; /* ปิดป๊อปอัปรายการของวันก่อนเปิดฟอร์ม */
   const p=id?plans.find(x=>x.id===id):null;
   $('dlgTitle').textContent=p?'แก้ไขแผน':'เพิ่มแผน';
-  const pOpts=canMgr?team:[owner].filter(Boolean);
-  $('fPerson').innerHTML=pOpts.map(n=>`<option ${(p?p.person:(canMgr?(presetPerson||person||team[0]):owner))===n?'selected':''}>${esc(n)}</option>`).join('');
+  const pOpts=peopleOpts(p);
+  $('fPerson').innerHTML=pOpts.map(n=>`<option ${(p?p.person:(presetPerson||person||team[0]))===n?'selected':''}>${esc(n)}</option>`).join('');
   presetPerson=null;
   $('fType').innerHTML=cats.map(c=>`<option value="${esc(c.k)}" ${(p?p.type:cats[0]&&cats[0].k)===c.k?'selected':''}>${esc(c.l)}</option>`).join('');
   $('fDate').value=p?p.date:(dateIso||todayISO());
@@ -1768,8 +1770,8 @@ async function saveDlg(){
     if(dates.length>62){ toast('เลือกได้ไม่เกิน 62 วันต่อครั้ง'); return; }
   }
   if(!dates.length || !dates[0] || dates[0].endsWith('-undefined')){ toast('เลือกวันที่อย่างน้อยหนึ่งวัน'); return; }
-  if(editingId){ const old=plans.find(x=>x.id===editingId); if(!old||!canEditPlan(old)) return toast('แก้ไขได้เฉพาะแผนของตัวเอง'); }
-  if(!canMgr && $('fPerson').value!==owner) return toast('เพิ่มแผนได้เฉพาะของตัวเอง');
+  if(editingId){ const old=plans.find(x=>x.id===editingId); if(!old||!canEditPlan(old)) return toast('สิทธิ์ดูอย่างเดียว'); }
+  if(!$('fPerson').value) return toast('เลือกชื่อพนักงานก่อน');
   try{
     for(const dt of dates){
       const id=editingId||('p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6));
@@ -1822,7 +1824,7 @@ document.addEventListener('click',async e=>{
   const pk=t.closest('[data-pk]'); if(pk){ const k=pk.dataset.pk; if(pickSet.has(k)) pickSet.delete(k); else pickSet.add(k); paintPick(); return; }
   if(t.closest('#fDayOff')){ const dt=$('fDate').value; if(!dt) return toast('เลือกวันที่ก่อน'); const id='p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6); await savePlan(id,{person:$('fPerson').value,date:dt,month:dt.slice(0,7),type:'off',title:'Day Off',place:'',updatedAt:new Date().toISOString()}); closeDlg(); return toast('เพิ่ม Day Off ให้แล้ว'); }
   if(t.closest('#fSave')) return saveDlg();
-  if(t.closest('#fDel')){ if(!editingId) return; const dp=plans.find(x=>x.id===editingId); if(!dp||!canEditPlan(dp)) return toast('ลบได้เฉพาะแผนของตัวเอง'); if(!await askBox({icon:'🗑',title:'ลบแผนนี้?',msg:'แผนจะถูกลบออกจากปฏิทินของทุกคน',danger:true})) return; try{ await delPlan(editingId); closeDlg(); toast('ลบแล้ว'); }catch(e){ toast('ลบไม่สำเร็จ'); } return; }
+  if(t.closest('#fDel')){ if(!editingId) return; const dp=plans.find(x=>x.id===editingId); if(!dp||!canEditPlan(dp)) return toast('สิทธิ์ดูอย่างเดียว'); if(!await askBox({icon:'🗑',title:'ลบแผนนี้?',msg:'แผนจะถูกลบออกจากปฏิทินของทุกคน',danger:true})) return; try{ await delPlan(editingId); closeDlg(); toast('ลบแล้ว'); }catch(e){ toast('ลบไม่สำเร็จ'); } return; }
   const v=t.closest('#view button'); if(v){ mode=v.dataset.view; paintAll(); return; }
   const dayD=t.closest('#grid .c[data-d]'); if(dayD && !t.closest('.ev,.band')){ sel=+dayD.dataset.d; if(canWrite&&e.detail===2) return openPlanDlg(null,`${Y}-${String(M+1).padStart(2,'0')}-${String(sel).padStart(2,'0')}`); paintGrid(); paintRight(); if(e.detail===1){ mSel=sel; paintStrip(); $('dsheet').hidden=false; } return; }
   const mv=t.closest('#mseg [data-mv]'); if(mv){ mView=mv.dataset.mv; document.querySelectorAll('#mseg [data-mv]').forEach(b=>b.classList.toggle('on',b===mv)); paintAll(); return; }
@@ -1922,6 +1924,7 @@ async function start(){
     canAddOwn=HubMod.can('plannerbooth','add-own',PLANNER_PERM_DEFAULTS);
     canEditAll=HubMod.can('plannerbooth','edit-all',PLANNER_PERM_DEFAULTS);
     canWrite=canAddOwn||canEditAll;
+    if(canWrite) seeAll=true;   /* ลงแผนให้ทุกคนได้ จึงต้องเห็นแผนของทุกคน */
     canMgr=HubMod.can('plannerbooth','manage-team',PLANNER_PERM_DEFAULTS);
     canJobs=canMgr||HubMod.can('plannerbooth','manage-jobs',PLANNER_PERM_DEFAULTS);   /* จัดการทีมได้ = จัดการงานได้ด้วยเสมอ */
     db=makeDb(client);
