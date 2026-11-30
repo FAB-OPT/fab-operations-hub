@@ -345,7 +345,8 @@ select.inp{appearance:none;background-image:url("data:image/svg+xml;charset=utf8
 .qcam{border:1px solid var(--border);background:var(--surface);color:var(--text2);border-radius:10px;min-height:38px;min-width:48px;padding:0 12px;
   font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
 .qcam svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linejoin:round}
-.qcam.need{border-color:var(--red);color:var(--red)}
+.qph{display:flex;gap:6px;flex:none}
+.qph.need .qcam{border-color:var(--red);color:var(--red)}
 .qth{display:flex;gap:7px;flex-wrap:wrap;margin:8px 0 0 56px}.qth:empty{display:none}
 .qth div{position:relative;width:76px;height:76px;border-radius:9px;overflow:hidden;border:1px solid var(--border)}
 .qth img{width:100%;height:100%;object-fit:cover;display:block;cursor:zoom-in}
@@ -368,7 +369,9 @@ select.inp{appearance:none;background-image:url("data:image/svg+xml;charset=utf8
   .sta-row.q{grid-template-columns:1fr auto}
   .sta-row.q .sta-mk{grid-column:1 / -1}
   .sta-row.q .note{grid-column:1;display:block!important}
-  .qcam{min-height:42px}
+  .sta-row.q .note{grid-column:1 / -1}
+  .qph{grid-column:1 / -1}.qph .qcam{flex:1}
+  .qcam{min-height:44px}
   .qsec>.hd .sp{display:none}
   html[data-brand="yamachan"] .sta-bar{padding:9px 13px 10px}
   html[data-brand="yamachan"] .sta-bar .row{gap:4px 12px;flex-wrap:nowrap;justify-content:space-between}
@@ -4859,7 +4862,10 @@ const Form = {
       <div class="sta-rows"><div class="sta-row q ${cur==='fail'?'bad':cur?'ok':''}" id="c-${key}">
         <span class="sta-mk">${b('pass',S.ci?'ไม่พบ':'ผ่าน')}${b('fail',S.ci?'พบ':'ไม่ผ่าน')}${b('na','N/A')}</span>
         <span class="note"><input placeholder="${cur==='fail'?'สิ่งที่พบ / ต้องแก้อะไร':'บันทึกเพิ่มเติม'}" aria-label="บันทึกข้อ ${attr(it.no)}" value="${attr(note)}" oninput="Form.staNote('${key}',this.value)"></span>
-        <button class="qcam${cur==='fail'&&!ph.length?' need':''}" onclick="Form.qscCam('${it.no}')" aria-label="ถ่ายรูปข้อ ${attr(it.no)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>${ph.length?ph.length:cur==='fail'?'ต้องมีรูป':''}</button>
+        <span class="qph${cur==='fail'&&!ph.length?' need':''}">
+          <button class="qcam" onclick="Form.qscCam('${it.no}')" aria-label="ถ่ายรูปข้อ ${attr(it.no)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>ถ่าย</button>
+          <button class="qcam" onclick="Form.qscPick('${it.no}')" aria-label="แนบรูปข้อ ${attr(it.no)}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M4 16l4.5-4.5 4 4 2.5-2.5 5 5"/><circle cx="15.5" cy="9.5" r="1.3"/></svg>แนบรูป</button>
+        </span>
       </div></div>
       <div class="qth">${ph.map(x=>`<div><img src="${x.p.data}" alt="รูปข้อ ${attr(it.no)}" onclick="App.zoom(this.src)"><button onclick="Form.qscDelPhoto(${x.i})" aria-label="ลบรูป">✕</button></div>`).join('')}</div>`;
   },
@@ -4907,6 +4913,22 @@ const Form = {
       .then(ok=>{ const v=document.getElementById('qGps'); if(v) v.innerHTML=this.qscGpsText(); const b2=document.getElementById('qGpsBtn'); if(b2){ b2.disabled=false; b2.textContent=s.gps?'ปักใหม่':'ปักหมุดตำแหน่ง'; } return ok; });
   },
   /* กล้อง: ถ่ายสดเท่านั้น ประทับสาขา วันเวลา และพิกัดบนรูป · เครื่องที่เปิดกล้องในหน้าไม่ได้ ใช้กล้องของเครื่องแทน */
+  /* แนบรูปจากเครื่อง เลือกได้หลายรูป (ไม่เกินจำนวนต่อข้อ) */
+  qscPick(no){
+    const left=QSC.MAX_PHOTOS-this.qscPhotos(no).length;
+    if(left<=0) return App.toast('ใส่รูปได้ไม่เกิน '+QSC.MAX_PHOTOS+' รูปต่อข้อ');
+    const i=document.createElement('input'); i.type='file'; i.accept='image/*'; i.multiple=true; i.style.display='none'; document.body.appendChild(i); this._qPick&&this._qPick.remove(); this._qPick=i;
+    i.onchange=async()=>{ const fs=[...i.files]; i.remove();
+      for(const f of fs.slice(0,left)) await this.qscFile(f,no,true);
+      if(fs.length>left) App.toast('ใส่ได้ไม่เกิน '+QSC.MAX_PHOTOS+' รูปต่อข้อ · เพิ่มให้ '+left+' รูปแรก'); };
+    i.click();
+  },
+  /* picked = รูปจากเครื่อง (ไม่ใช่ถ่ายสด): ประทับบอกไว้ และไม่ใส่พิกัด เพราะไม่รู้ว่าถ่ายที่ไหนเมื่อไร */
+  qscFile(f,no,picked){
+    return new Promise(done=>{ const im=new Image(), u=URL.createObjectURL(f);
+      im.onload=()=>{ this.qscStamp(im,im.naturalWidth,im.naturalHeight,no,picked); URL.revokeObjectURL(u); done(true); };
+      im.onerror=()=>{ URL.revokeObjectURL(u); App.toast('เปิดรูป '+f.name+' ไม่ได้ ใช้ไฟล์ JPG หรือ PNG'); done(false); }; im.src=u; });
+  },
   qscCam(no){
     if(this.qscPhotos(no).length>=QSC.MAX_PHOTOS) return App.toast('ใส่รูปได้ไม่เกิน '+QSC.MAX_PHOTOS+' รูปต่อข้อ');
     let el=document.getElementById('qcam');
@@ -4917,8 +4939,7 @@ const Form = {
       el.querySelector('[data-a="s"]').onclick=()=>{ const v=el.querySelector('video'); if(!v.videoWidth) return; this.qscStamp(v,v.videoWidth,v.videoHeight); this.qscCamClose(); };
       el.querySelector('[data-a="f"]').onclick=()=>{ this._qFace=this._qFace==='user'?'environment':'user'; const n=this._qNo; this.qscCamClose(); this.qscCam(n); };
       el.querySelector('input').onchange=e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return;
-        if(f.lastModified && Date.now()-f.lastModified>120000) return App.toast('ใช้ได้เฉพาะรูปที่ถ่ายใหม่');
-        const im=new Image(), u=URL.createObjectURL(f); im.onload=()=>{ this.qscStamp(im,im.naturalWidth,im.naturalHeight); URL.revokeObjectURL(u); }; im.onerror=()=>{ URL.revokeObjectURL(u); App.toast('เปิดรูปไม่ได้'); }; im.src=u; };
+        this.qscFile(f, this._qNo, !(f.lastModified && Date.now()-f.lastModified<=120000)); };
     }
     this._qNo=no;
     const file=()=>el.querySelector('input').click();
@@ -4928,13 +4949,13 @@ const Form = {
     }, ()=>file());
   },
   qscCamClose(){ if(this._qSt) this._qSt.getTracks().forEach(t=>t.stop()); this._qSt=null; const el=document.getElementById('qcam'); if(el) el.classList.remove('on'); },
-  qscStamp(src,w,h){
-    const s=this.s, no=this._qNo, f=this.qscFind(no), sc=Math.min(1,1100/Math.max(w,h)), W=Math.round(w*sc), H=Math.round(h*sc), cv=document.createElement('canvas'); cv.width=W; cv.height=H;
-    const x=cv.getContext('2d'); x.drawImage(src,0,0,W,H);
-    const fs=Math.max(13,Math.round(W/46)), L=['QSC · '+(s.branch||'ยามะจัง ยังไม่เลือกสาขา')+' · ข้อ '+no, fmtDMY(new Date(Date.now()+7*3600e3).toISOString())+' '+nowHM()+(s.gps?' · '+s.gps.lat+', '+s.gps.lng:'')], bh=fs*1.45*L.length+fs*.8;
+  qscStamp(src,w,h,no,picked){
+    no=no||this._qNo; const s=this.s, f=this.qscFind(no), sc=Math.min(1,1100/Math.max(w,h)), W=Math.round(w*sc), H=Math.round(h*sc), cv=document.createElement('canvas'); cv.width=W; cv.height=H;
+    const x=cv.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,W,H); x.drawImage(src,0,0,W,H);
+    const fs=Math.max(13,Math.round(W/46)), L=['QSC · '+(s.branch||'ยามะจัง ยังไม่เลือกสาขา')+' · ข้อ '+no, (picked?'รูปแนบจากเครื่อง · แนบเมื่อ ':'')+fmtDMY(new Date(Date.now()+7*3600e3).toISOString())+' '+nowHM()+(!picked&&s.gps?' · '+s.gps.lat+', '+s.gps.lng:'')], bh=fs*1.45*L.length+fs*.8;
     x.fillStyle='rgba(0,0,0,.55)'; x.fillRect(0,H-bh,W,bh); x.fillStyle='#fff'; x.font='600 '+fs+'px Sarabun, sans-serif'; x.textBaseline='top';
     L.forEach((t,i)=>x.fillText(t,fs*.6,H-bh+fs*.4+i*fs*1.45));
-    s.photos.push({group:'รายข้อ', item:no, caption:no+' · '+String(f?f.it.text:'').slice(0,90), data:cv.toDataURL('image/jpeg',.7)});
+    s.photos.push({group:'รายข้อ', item:no, src:picked?'file':'cam', caption:no+' · '+String(f?f.it.text:'').slice(0,90), data:cv.toDataURL('image/jpeg',.7)});
     cv.width=cv.height=0; this.qscPaint(no);
   },
   qscDelPhoto(i){ const p=this.s.photos[i]; if(!p) return; App.confirm({icon:'🗑',title:'ลบรูปนี้?',msg:p.caption||'',okText:'ลบรูป',onOk:()=>{ this.s.photos.splice(i,1); this.qscPaint(p.item); }}); },
