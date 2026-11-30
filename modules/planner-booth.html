@@ -9,7 +9,7 @@
 <!-- สร้างจาก modules/planner.html: โครงเดียวกัน แยกข้อมูล (col ขึ้นต้นด้วย b) แยกสิทธิ์ (plannerbooth) ไม่ซิงก์ Visit -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.53.0/dist/umd/supabase.js"></script>
-<script src="hub-docstore.js?v=20261112a"></script>
+<script src="hub-docstore.js?v=20261130a"></script>
 <style>
 :root{--ink:#111827;--ink2:#4b5563;--ink3:#9ca3af;--line:#e5e7eb;--line2:#f1f3f6;--accent:#ff7a1a;--accent-soft:#fff3e8;--accent-ink:#c2530a;--red:#be123c;--red-soft:#fff1f2;--blue:#ff7a1a;--gold-ink:#d95f0e;--today:#fff7ed;--weekend:#fbfbfd}
 .mdesk{padding:0 14px 8px;display:flex;flex-direction:column;gap:6px}.mdesk[hidden]{display:none}.mdesk .addbtn{width:100%}
@@ -828,14 +828,14 @@ let legacyBooths=[], deskJobs=[], deskOn=false, deskReg=false, deskSig='', deskC
 const DESK_DEF={'desk-view':['admin','coo','support'],'desk-register':['admin','support'],'desk-sales':['admin','support'],'desk-admin':['admin']};   /* ตรงกับ modules/booth.html */
 function mergeBooths(){ booths=legacyBooths.concat(deskJobs); if(boothSel&&!boothOf(boothSel)) boothSel=null; }
 /* เพิ่มงาน Catering/Booth: เปิดฟอร์มลงทะเบียนของทะเบียนงานเป็นหน้าต่างซ้อนในหน้า Plan (หน้ารวม booth.html) · ถ้าเปิดหน้านี้เดี่ยวๆ พาไปแท็บทะเบียนงาน */
-function goAdd(type){ try{ if(window.parent&&window.parent!==window){ window.parent.postMessage({bs:'add-job',type:type==='booth'?'booth':'catering'},location.origin); return; } }catch(e){} location.href='booth.html?tab=desk'; }
+function goAdd(type){ if(!HubMod.boothDesk()) return; try{ if(window.parent&&window.parent!==window){ window.parent.postMessage({bs:'add-job',type:type==='booth'?'booth':'catering'},location.origin); return; } }catch(e){} location.href='booth.html?tab=desk'; }
 window.addEventListener('message',e=>{ if(e.origin!==location.origin||!e.data) return; const b=e.data.bs;
   if(b==='refresh'&&deskClient) pullDesk(deskClient);
   else if(b==='open-mgr'){ if(canMgr){ $('mgr').hidden=false; paintMgr(); } }
   else if(b==='close-mgr'){ $('mgr').hidden=true; } });
 /* goDesk(รหัสงาน) = เปิดหน้างาน & P&L ของงานนั้น · goDesk() = เปิดรายงาน & ตั้งค่า (Dashboard · งานทั้งหมด · Feasibility · เมนู & BOM) — เป็นหน้าต่างซ้อนในหน้ารวม */
 const evIdOf=k=>String(k||'').split(':')[1]||'';
-function goDesk(id,view){ try{ if(window.parent&&window.parent!==window){ window.parent.postMessage(id?{bs:'open-event',id}:{bs:'open-desk',view:view||'dash'},location.origin); return; } }catch(e){} location.href='booth.html?tab=desk'; }
+function goDesk(id,view){ if(!HubMod.boothDesk()) return toast('ทะเบียนงาน & P&L ตอนนี้เปิดให้เฉพาะแอดมิน'); try{ if(window.parent&&window.parent!==window){ window.parent.postMessage(id?{bs:'open-event',id}:{bs:'open-desk',view:view||'dash'},location.origin); return; } }catch(e){} location.href='booth.html?tab=desk'; }
 /* งานจากทะเบียนงาน & P&L (bc_docs · เจ๊แดง) → งานในปฏิทิน Plan · ไม่เก็บซ้ำ ไม่มีตัวเลขการเงิน · วันที่ไม่ติดกันแยกเป็นช่วงละงาน */
 async function pullDesk(client){
   try{
@@ -1060,7 +1060,7 @@ function jobDetailHtml(b){
   rows.push(['พนักงานที่ออกงาน',(b.staff&&b.staff.length)?`<span class="stf">${b.staff.map(x=>`<i>${esc(x)}</i>`).join('')}</span>`:''],['BZM ที่ดูแล',b.bzm]);
   const dl=rows.filter(r=>r[1]).map(r=>`<dt>${r[0]}</dt><dd>${r[0]==='ผู้ติดต่อ'||r[0]==='เบอร์ติดต่อ'||r[0]==='พนักงานที่ออกงาน'?r[1]:esc(r[1])}</dd>`).join('');
   const menu=(b.type==='catering'&&(b.menus||[]).length)?`<table><thead><tr><th>เมนู</th><th>จำนวน</th><th>ราคา</th><th>รวม</th></tr></thead><tbody>${b.menus.map(m=>`<tr><td>${esc(m.n||'')}</td><td>${money(m.q)}</td><td>${money(m.p)}</td><td>${money((Number(m.q)||0)*(Number(m.p)||0))}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="3">ราคารวมทั้งหมด</td><td>${money(menuTotal(b))}</td></tr></tfoot></table>`:'';
-  return `<div class="jobc" style="--c:${t.c}"><div class="jh"><span class="jt">${t.ic} ${t.l}</span>${b.desk?`<span class="jacts"><button class="jedit" data-opendesk="${esc(evIdOf(b.k))}">🧾 งาน &amp; P&amp;L</button></span>`:canJobs?`<span class="jacts"><button class="jedit" data-bedit="${esc(b.k)}">✎ แก้ไข</button><button class="jedit jdel" data-bdel="${esc(b.k)}">🗑 ลบ</button></span>`:''}<b>${esc(b.name)}</b></div><dl>${dl}</dl>${menu}</div>`;
+  return `<div class="jobc" style="--c:${t.c}"><div class="jh"><span class="jt">${t.ic} ${t.l}</span>${b.desk?!HubMod.boothDesk()?'':`<span class="jacts"><button class="jedit" data-opendesk="${esc(evIdOf(b.k))}">🧾 งาน &amp; P&amp;L</button></span>`:canJobs?`<span class="jacts"><button class="jedit" data-bedit="${esc(b.k)}">✎ แก้ไข</button><button class="jedit jdel" data-bdel="${esc(b.k)}">🗑 ลบ</button></span>`:''}<b>${esc(b.name)}</b></div><dl>${dl}</dl>${menu}</div>`;
 }
 function paintBooths(){
   const live=booths.slice().sort((a,b)=>String(b.from||'').localeCompare(String(a.from||'')));
@@ -1343,7 +1343,7 @@ function paintMgr(){
   /* มีทะเบียนงานแล้ว: งานใหม่ดูและแก้ที่ปุ่ม รายงาน & P&L / ปฏิทิน — หน้านี้เหลือแค่ทีม/หมวด (และงานเก่าที่ยังไม่ได้ย้ายถ้ามี) */
   const bs=deskOn?booths.filter(b=>!b.desk):booths;
   $('mgrTtl').textContent=deskOn?'จัดการทีม / หมวด':'จัดการงาน Catering / Booth';
-  $('mgrSub').textContent=deskOn?(bs.length?'งานใหม่ลงทะเบียนและดู P&L ที่แท็บ “Dashboard” · ด้านล่างคืองานเก่าที่ยังไม่ได้ย้ายเข้าทะเบียนงาน':'ตั้งชื่อทีม ประเภทแผน และสาขา · งานดูและแก้ที่แท็บ “Dashboard” หรือกดงานในปฏิทิน'):'รายการงานทั้งหมด เพิ่ม แก้ไข หรือลบได้ · ทุกคนเห็นการเปลี่ยนแปลงทันที';
+  $('mgrSub').textContent=deskOn?(bs.length?'งานใหม่ลงทะเบียนและดู P&L ที่แท็บ “Dashboard” · ด้านล่างคืองานเก่าที่ยังไม่ได้ย้ายเข้าทะเบียนงาน':HubMod.boothDesk()?'ตั้งชื่อทีม ประเภทแผน และสาขา · งานดูและแก้ที่แท็บ “Dashboard” หรือกดงานในปฏิทิน':'ตั้งชื่อทีม ประเภทแผน และสาขา'):'รายการงานทั้งหมด เพิ่ม แก้ไข หรือลบได้ · ทุกคนเห็นการเปลี่ยนแปลงทันที';
   const cnt={all:bs.length,catering:bs.filter(b=>b.type==='catering').length,booth:bs.filter(b=>b.type!=='catering').length};
   const list=bs.filter(b=>mgrTab==='all'||(mgrTab==='catering'?b.type==='catering':b.type!=='catering')).slice().sort((a,b)=>String(b.from||'').localeCompare(String(a.from||'')));
   const cTot=list.filter(b=>b.type==='catering').reduce((t,b)=>t+menuTotal(b),0), rTot=list.filter(b=>b.type!=='catering').reduce((t,b)=>t+(Number(b.rent)||0),0);
@@ -1526,7 +1526,7 @@ document.addEventListener('dblclick',e=>{
 function openJobPop(k){ const b=boothOf(k); if(!b) return; $('jpBody').innerHTML=jobDetailHtml(b); $('jobPop').hidden=false; }
 function closeJobPop(){ $('jobPop').hidden=true; }
 document.addEventListener('click',e=>{
-  const jp=e.target.closest('[data-jp]'); if(jp&&!e.target.closest('#jobPop')){ const jb=boothOf(jp.dataset.jp); if(jb&&jb.desk&&deskOn){ goDesk(evIdOf(jb.k)); return; } openJobPop(jp.dataset.jp); return; }   /* งานจากทะเบียน: กดแล้วเปิดหน้างาน & P&L เลย */
+  const jp=e.target.closest('[data-jp]'); if(jp&&!e.target.closest('#jobPop')){ const jb=boothOf(jp.dataset.jp); if(jb&&jb.desk&&deskOn&&HubMod.boothDesk()){ goDesk(evIdOf(jb.k)); return; } openJobPop(jp.dataset.jp); return; }   /* งานจากทะเบียน: กดแล้วเปิดหน้างาน & P&L เลย */
   { const od=e.target.closest('[data-opendesk]'); if(od){ closeJobPop(); goDesk(od.dataset.opendesk); return; } }
   if(e.target.closest('#jpX')||e.target.id==='jobPop'){ closeJobPop(); return; }
   if(e.target.closest('#jobPop [data-bedit],#jobPop [data-bdel]')) closeJobPop();   /* กดแก้ไข: ปิดป๊อปอัปแล้วเปิดฟอร์มแก้ไข */
@@ -1814,7 +1814,7 @@ async function start(){
     /* มีสิทธิ์ส่วนทะเบียนงาน → ดึงงานจากทะเบียนมาโชว์ในปฏิทิน (อ่านอย่างเดียว) */
     deskOn=Object.keys(DESK_DEF).some(k=>HubMod.can('plannerbooth',k,DESK_DEF));
     deskReg=HubMod.can('plannerbooth','desk-register',DESK_DEF)||HubMod.can('plannerbooth','desk-admin',DESK_DEF);
-    if(deskOn){ $('addOneT').textContent='จัดการทีม / หมวด'; $('deskBtn').hidden=false; $('mdesk').hidden=false; if(HubMod.can('plannerbooth','desk-admin',DESK_DEF)){ $('menuBtn').hidden=false; $('menuBtnM').hidden=false; } deskClient=client; pullDesk(client); setInterval(()=>pullDesk(client),20000); }   /* งาน Catering/Booth ลงทะเบียนผ่านฟอร์มของทะเบียนงาน (หน้าต่างซ้อนในหน้านี้) แล้วดึงมาแสดงเอง */
+    if(deskOn){ $('addOneT').textContent='จัดการทีม / หมวด'; if(HubMod.boothDesk()){ $('deskBtn').hidden=false; $('mdesk').hidden=false; } if(HubMod.boothDesk()&&HubMod.can('plannerbooth','desk-admin',DESK_DEF)){ $('menuBtn').hidden=false; $('menuBtnM').hidden=false; } deskClient=client; pullDesk(client); setInterval(()=>pullDesk(client),20000); }   /* งาน Catering/Booth ลงทะเบียนผ่านฟอร์มของทะเบียนงาน (หน้าต่างซ้อนในหน้านี้) แล้วดึงมาแสดงเอง */
     loadBranches();
     $('fType').addEventListener('change',()=>syncBranchField(null));
     $('fPerson').addEventListener('change',()=>syncBranchField(null));

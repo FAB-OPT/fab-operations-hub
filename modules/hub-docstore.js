@@ -198,6 +198,10 @@
   /* ───────── สิทธิ์ ─────────
      ฮับยังไม่เคยบันทึกหน้าสิทธิ์ของระบบนี้ = ใช้ค่าตั้งต้นที่โมดูลส่งมา (ตรงกับ PERM_SYSTEMS ในฮับ)
      ไม่ใช้ "ไม่ตั้ง = ใครก็ทำได้" เพราะระบบนี้มีปุ่มอนุมัติเงิน */
+  /* งานบูธ & Catering เจ๊แดง: ตอนนี้เปิดให้ทุกสิทธิ์แค่แพลนเนอร์ ส่วนทะเบียนงาน & P&L / Dashboard / เมนู & BOM / ค่าแรง เฉพาะแอดมิน
+     เปิดให้ทุกสิทธิ์ตามหน้าสิทธิ์ของฮับเหมือนเดิม = เปลี่ยน BOOTH_DESK_ADMIN_ONLY เป็น false */
+  var BOOTH_DESK_ADMIN_ONLY = true;
+  function boothDesk() { return !BOOTH_DESK_ADMIN_ONLY || Hub.userRole() === 'admin'; }
   function can(sysKey, actionId, defaults) {
     var all = Cfg.data && Cfg.data.perms && Cfg.data.perms[sysKey];
     var p = all && all[actionId];
@@ -440,7 +444,7 @@
 
   global.HubMod = {
     SCRIPT_URL: SCRIPT_URL, MIN_BACKEND: MIN_BACKEND, SB: SB,
-    Hub: Hub, Cfg: Cfg, Branches: Branches, can: can, Store: Store,
+    Hub: Hub, Cfg: Cfg, Branches: Branches, can: can, boothDesk: boothDesk, Store: Store,
     compressImage: compressImage, localDate: localDate, fmtDMY: fmtDMY,
     rotatedPhotoUrl: rotatedPhotoUrl, zoomPhoto: zoomPhoto, photoRotateButtons: photoRotateButtons
   };
