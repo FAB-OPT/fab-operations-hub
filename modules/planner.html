@@ -515,6 +515,7 @@ button{cursor:pointer;border:0;background:none;padding:0}
   <label class="field" id="fBranchW" hidden><span>สาขา (ระบบ Visit)</span><select id="fBranch"></select></label>
   <label class="field" id="fPtypeW" hidden><span>ประเภทการตรวจ</span><select id="fPtype"><option value="FQA">FQA</option><option value="FSQ">Complaint</option><option value="VISIT">Visit</option></select></label>
   <label class="field" id="fLBranchW" hidden><span>สาขา</span><input id="fLBranch" placeholder="พิมพ์ชื่อสาขา"></label>
+  <p id="fLink" hidden style="margin:2px 0 10px;font-size:13px;color:#5b6472"></p>
   <div class="acts">
     <button class="btn rd" id="fDel" hidden>ลบ</button>
     <button class="btn" id="fCancel">ยกเลิก</button>
@@ -583,49 +584,54 @@ async function loadBranches(){
     }
   }catch(err){}
 }
+/* หมวด Visit: สาขาไม่บังคับ · ไม่เลือกสาขา หรือคนที่ไม่มีชื่อในระบบตรวจ = เก็บในแพลนเนอร์อย่างเดียว ไม่ลิงก์ไประบบ Visit */
+const visitBrands=n=>LOCAL_VISIT[n]||LOCAL_ALL_BRANDS;
+function branchOpts(list,keep){
+  const names=list.map(b=>b.name); if(keep&&!names.includes(keep)) names.unshift(keep);   /* สาขาที่ปิดไปแล้วยังคงอยู่ในแผนเดิม */
+  return '<option value="">— ไม่ระบุสาขา —</option>'+names.map(n=>`<option value="${esc(n)}" ${keep===n?'selected':''}>${esc(n)}</option>`).join('');
+}
 function syncBranchField(p){
   const isVisit=$('fType').value==='visit';
-  $('fBranchW').hidden=!isVisit;
-  /* หมวด Visit ไม่ใช้หัวข้อและสถานที่ ใช้ช่องสาขาแทน */
-  $('fTitle').closest('.field').hidden=isVisit;
-  $('fPlace').closest('.field').hidden=isVisit;
-  /* หมวด Visit เลือกได้เฉพาะคนที่ผูกกับระบบ Visit (กาย ฟาง พี่หนิง) */
   const base=canMgr?team:[owner].filter(Boolean);
-  const names=isVisit?base.filter(n=>VISIT_OWNER[n]||LOCAL_VISIT[n]):base;
   const cur=p?p.person:$('fPerson').value;
-  $('fPerson').innerHTML=names.map(n=>`<option ${cur===n?'selected':''}>${esc(n)}</option>`).join('');
-  if(!isVisit){ $('fPtypeW').hidden=true; $('fLBrandW').hidden=true; $('fLBranchW').hidden=true; return; }
-  /* แก้แผนยามะจังที่อยู่ในระบบ Visit: อยู่แบรนด์เดิมเสมอ ไม่ว่าเปลี่ยนเป็นของใคร */
-  const ep=editingYama();
-  if(ep){
-    const keep=p?p.branch:$('fBranch').value;
-    $('fPtypeW').hidden=$('fLBrandW').hidden=$('fLBranchW').hidden=true; $('fBranchW').hidden=false;
-    $('fBranch').innerHTML=BRANCHES.yamachan.map(b=>`<option ${keep===b.name?'selected':''}>${esc(b.name)}</option>`).join('');
-    return;
+  $('fPerson').innerHTML=base.map(n=>`<option ${cur===n?'selected':''}>${esc(n)}</option>`).join('');
+  const W=k=>$(k+'W');
+  if(!isVisit){ ['fBranch','fPtype','fLBrand','fLBranch'].forEach(k=>{ W(k).hidden=true; }); visitTitle(); return; }
+  W('fPtype').hidden=W('fLBrand').hidden=W('fLBranch').hidden=true; W('fBranch').hidden=false;
+  const pn=$('fPerson').value, v=VISIT_OWNER[pn], ep=editingYama(), was=$('fBranch').value;
+  if(ep) $('fBranch').innerHTML=branchOpts(BRANCHES.yamachan,p?p.branch:was);   /* แผนยามะจังในระบบ Visit อยู่แบรนด์เดิมเสมอ */
+  else if(v){
+    /* เจ๊แดงเลือกประเภทได้ (FQA / Complaint / Visit) · Santa Fe เป็น STA เสมอ */
+    W('fPtype').hidden=v.brand!=='jaedaeng';
+    if(p&&p.ptype) $('fPtype').value=p.ptype;
+    const known=n=>(BRANCHES[v.brand]||[]).some(b=>b.name===n);
+    $('fBranch').innerHTML=branchOpts(BRANCHES[v.brand]||[],p?(p.branch||(known(p.title)?p.title:'')):(known(was)?was:''));
+  }else{
+    W('fLBrand').hidden=false;
+    const lb=visitBrands(pn), want=p?(p.brand||''):$('fLBrand').value;
+    $('fLBrand').innerHTML='<option value="">— ไม่ระบุแบรนด์ —</option>'+lb.map(x=>`<option value="${x.k}" ${x.k===want?'selected':''}>${esc(x.l)}</option>`).join('');
+    const bk=$('fLBrand').value, list=BRANCHES[bk]||[];
+    if(!bk){ W('fBranch').hidden=true; $('fBranch').innerHTML=''; $('fLBranch').value=''; }
+    else if(list.length){ const keep=p&&p.brand===bk?p.branch:(list.some(b=>b.name===was)?was:''); $('fBranch').innerHTML=branchOpts(list,keep); }
+    else{ W('fBranch').hidden=true; W('fLBranch').hidden=false; if(p&&p.brand===bk) $('fLBranch').value=p.branch||''; else if(!p&&!editingId) $('fLBranch').value=''; }
   }
-  const pn=$('fPerson').value, lb=LOCAL_VISIT[pn];
-  if(lb){
-    $('fPtypeW').hidden=true; $('fBranchW').hidden=true;
-    $('fLBrandW').hidden=false;
-    const want=p&&p.brand?p.brand:$('fLBrand').value;
-    $('fLBrand').innerHTML=lb.map(x=>`<option value="${x.k}" ${x.k===want?'selected':''}>${esc(x.l)}</option>`).join('');
-    const bk=$('fLBrand').value;
-    if((BRANCHES[bk]||[]).length){
-      $('fLBranchW').hidden=true; $('fBranchW').hidden=false;
-      $('fBranch').innerHTML=BRANCHES[bk].map(b=>`<option ${p&&p.branch===b.name?'selected':''}>${esc(b.name)}</option>`).join('');
-    }else{
-      $('fLBranchW').hidden=false;
-      if(p&&p.brand===bk) $('fLBranch').value=p.branch||''; else if(!p) $('fLBranch').value='';
-    }
-    return;
-  }
-  $('fLBrandW').hidden=true; $('fLBranchW').hidden=true;
-  const v=VISIT_OWNER[pn];
-  /* เจ๊แดงเลือกประเภทได้ (FQA / Complaint / Visit) · Santa Fe เป็น STA เสมอ */
-  $('fPtypeW').hidden=!(v&&v.brand==='jaedaeng');
-  if(p&&p.ptype) $('fPtype').value=p.ptype;
-  const list=v?BRANCHES[v.brand]:[];
-  $('fBranch').innerHTML=list.map(b=>`<option ${p&&(p.branch||p.title)===b.name?'selected':''}>${esc(b.name)}</option>`).join('');
+  visitTitle();
+}
+/* สาขาที่เลือกอยู่ในฟอร์ม (ว่าง = ไม่ระบุ) */
+const pickedBranch=()=>!$('fBranchW').hidden?$('fBranch').value:(!$('fLBranchW').hidden?$('fLBranch').value.trim():'');
+/* แผนนี้จะลิงก์ไประบบ Visit ไหม */
+function visitLink(pn){
+  if(!pickedBranch()) return '';
+  if(editingYama()) return YAMA_NAME[pn]?'yama':'';
+  if(VISIT_OWNER[pn]) return 'owner';
+  return $('fLBrand').value==='yamachan'&&YAMA_NAME[pn]?'yama':'';
+}
+/* มีสาขาแล้วไม่ต้องใส่หัวข้อและสถานที่ ไม่มีสาขาใส่เองได้ · บอกด้วยว่าลิงก์หรือไม่ลิงก์ */
+function visitTitle(){
+  const isVisit=$('fType').value==='visit', has=isVisit&&!!pickedBranch();
+  $('fTitle').closest('.field').hidden=has; $('fPlace').closest('.field').hidden=has;
+  $('fLink').hidden=!isVisit;
+  if(isVisit) $('fLink').textContent=visitLink($('fPerson').value)?'แผนนี้จะขึ้นในระบบ Visit ด้วย':has?'แผนนี้อยู่ในแพลนเนอร์อย่างเดียว ไม่ลิงก์ไประบบ Visit':'ไม่เลือกสาขา = อยู่ในแพลนเนอร์อย่างเดียว ไม่ลิงก์ไประบบ Visit';
 }
 /* บันทึกแผน Visit ลงตาราง fqa_records ของระบบ Visit (ผ่านฟังก์ชัน fqa_save ที่มีอยู่แล้ว) */
 /* ยามะจัง: แผนผูกกับระบบ Visit สองทาง ใช้ได้ทุกคนในทีม · ชื่อ = ชื่อบัญชีฮับ ซึ่งระบบ Visit ใช้เป็นชื่อผู้ตรวจ */
@@ -904,8 +910,9 @@ function openPlanDlg(id,dateIso){
   $('fPerson').innerHTML=pOpts.map(n=>`<option ${(p?p.person:(canMgr?(person||team[0]):owner))===n?'selected':''}>${esc(n)}</option>`).join('');
   $('fType').innerHTML=cats.map(c=>`<option value="${esc(c.k)}" ${(p?p.type:cats[0]&&cats[0].k)===c.k?'selected':''}>${esc(c.l)}</option>`).join('');
   $('fDate').value=p?p.date:(dateIso||todayISO());
-  $('fTitle').value=p?p.title:'';
-  $('fPlace').value=p?(p.place||''):'';
+  const auto=p&&p.type==='visit'&&(p.branch||p.src==='visit');   /* หัวข้อ/สถานที่ที่ระบบตั้งจากสาขา ไม่ใช่ข้อความที่คนพิมพ์ */
+  $('fTitle').value=p&&!auto?p.title:'';
+  $('fPlace').value=p&&!auto?(p.place||''):'';
   $('fDel').hidden=!p;
   $('fDateW').hidden=false;
   $('fDaysW').hidden=true;
@@ -942,16 +949,20 @@ async function saveDlg(){
     for(const dt of dates){
       const id=editingId||('p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6));
       const data={person:$('fPerson').value,date:dt,month:dt.slice(0,7),type:$('fType').value,title:titleFinal,place:$('fPlace').value.trim(),updatedAt:new Date().toISOString()};
-      if(data.type==='visit' && (editingYama() || (LOCAL_VISIT[data.person]&&$('fLBrand').value==='yamachan'&&!String(editingId||'').startsWith('v:')))){
-        await yamaWrite(editingId,data);
-        if(editingId && !String(editingId).startsWith('v:')) await db.collection('plans').doc(editingId).delete();
-      }else if(data.type==='visit' && LOCAL_VISIT[data.person]){
-        const bk=$('fLBrand').value, bn=(BRANCHES[bk]||[]).length?$('fBranch').value:$('fLBranch').value.trim();
-        if(!bk||!bn) return toast('เลือกแบรนด์และสาขาก่อน');
-        await savePlan(id,{...data,brand:bk,branch:bn,title:`${LOCAL_BRAND_LABEL[bk]} · ${bn}`,place:LOCAL_BRAND_LABEL[bk]});
-      }else if(data.type==='visit'){
-        if(editingId && !String(editingId).startsWith('v:')) await db.collection('plans').doc(editingId).delete();
-        await visitWrite(editingId,data);
+      if(data.type==='visit'){
+        const link=visitLink(data.person), inVisit=editingId&&String(editingId).startsWith('v:');
+        if(link){
+          if(link==='yama') await yamaWrite(editingId,data); else await visitWrite(editingId,data);
+          if(editingId && !inVisit) await db.collection('plans').doc(editingId).delete();
+        }else{
+          /* เก็บในแพลนเนอร์อย่างเดียว */
+          const bn=pickedBranch(), old=inVisit?plans.find(x=>x.id===editingId):null;
+          const bk=inVisit&&editingYama()?'yamachan':VISIT_OWNER[data.person]?VISIT_OWNER[data.person].brand:$('fLBrand').value, bl=LOCAL_BRAND_LABEL[bk]||VISIT_BRAND[bk]||'';
+          if(inVisit && !(await askBox({icon:'📅',title:'เอาแผนนี้ออกจากระบบ Visit?',msg:'แผนจะอยู่ในแพลนเนอร์อย่างเดียว และหายจากหน้าแผนการตรวจของระบบ Visit'}))) return;
+          const nid=inVisit?('p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)):id;
+          await savePlan(nid,{...data,brand:bk||'',branch:bn,...(bn?{title:`${bl?bl+' · ':''}${bn}`,place:bl}:{title:title||(bl?'Visit · '+bl:titleFinal)})});
+          if(inVisit){ const r=await visitClient.rpc('fqa_delete',{p_id:String(editingId).slice(2),p_brand:(old&&old.brand)||''}); if(r.error) throw r.error; }
+        }
       }else{
         if(editingId && String(editingId).startsWith('v:')) return toast('แผน Visit เปลี่ยนหมวดไม่ได้');
         await savePlan(id,data);
@@ -1073,6 +1084,8 @@ async function start(){
     $('fType').addEventListener('change',()=>syncBranchField(null));
     $('fPerson').addEventListener('change',()=>syncBranchField(null));
     $('fLBrand').addEventListener('change',()=>syncBranchField(null));
+    $('fBranch').addEventListener('change',visitTitle);
+    $('fLBranch').addEventListener('input',visitTitle);
     setInterval(()=>refreshVisit(),30000);
   }catch(e){
     $('notice').hidden=false; $('notice').textContent='ยังเชื่อมต่อฐานข้อมูลฮับไม่ได้ ลองรีเฟรชหน้า หรือล็อกอินฮับใหม่';
