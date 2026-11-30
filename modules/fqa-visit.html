@@ -351,14 +351,29 @@ select.inp{appearance:none;background-image:url("data:image/svg+xml;charset=utf8
 .qth div{position:relative;width:76px;height:76px;border-radius:9px;overflow:hidden;border:1px solid var(--border)}
 .qth img{width:100%;height:100%;object-fit:cover;display:block;cursor:zoom-in}
 .qth button{position:absolute;top:0;right:0;width:32px;height:32px;border:0;background:rgba(17,24,39,.72);color:#fff;border-bottom-left-radius:9px;cursor:pointer}
-.fplan{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.fplan>span{font-size:12.5px;font-weight:700;color:var(--text2)}
-.fplan button{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:10px;min-height:38px;padding:5px 12px;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;text-align:left;line-height:1.35}
-.fplan button i{font-style:normal;font-weight:700;color:var(--text2);margin-right:6px}
-.fplan button.today i{color:#15803D}.fplan button.late i{color:#B91C1C}
-.fplan button[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
-.fplan button small{color:var(--text3);font-weight:500}
-@media(max-width:640px){.fplan>span{width:100%}.fplan button{min-height:44px;flex:1 1 100%}}
+/* ── ช่องเลือกสาขา: ค้นหาได้ แผนตรวจอยู่บนสุด (ทุกแบรนด์) ── */
+.card.fhead{overflow:visible}
+.bpick{position:relative}
+.bpick>button.inp{display:flex;align-items:center;gap:10px;text-align:left;font-family:inherit;font-size:inherit;cursor:pointer;min-height:42px}
+.bpick>button .v{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bpick>button .v.ph{color:var(--text3)}
+.bpick .day{flex:none;font-size:12.5px;font-weight:700;color:var(--text2);white-space:nowrap}
+.bpick .day.today{color:#15803D}.bpick .day.late{color:#B91C1C}
+.bpick .car{flex:none;width:16px;height:16px;fill:none;stroke:var(--text2);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s}
+.bpick.open .car{transform:rotate(180deg)}
+.bpick.open>button.inp{border-color:var(--accent)}
+.bpanel{position:absolute;z-index:70;left:0;right:0;top:calc(100% + 6px);background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:0 14px 34px rgba(20,28,40,.16);overflow:hidden}
+.bpanel input{width:100%;border:0;border-bottom:1px solid var(--border);padding:12px 14px;font-family:inherit;font-size:16px;background:var(--surface);color:var(--text);outline:none}
+.bpanel .lst{max-height:min(340px,52vh);overflow-y:auto;overscroll-behavior:contain;padding-bottom:6px}
+.bpanel h4{margin:0;padding:10px 14px 4px;font-size:12.5px;font-weight:700;color:var(--text3)}
+.bpanel .o{display:flex;width:100%;align-items:center;gap:10px;min-height:42px;padding:6px 14px;border:0;background:none;font-family:inherit;font-size:14px;color:var(--text);text-align:left;cursor:pointer;line-height:1.35}
+.bpanel .o:hover,.bpanel .o:focus-visible{background:var(--surface2);outline:none}
+.bpanel .o b{flex:1;min-width:0;font-weight:600}
+.bpanel .o b i{font-style:normal;font-weight:500;color:var(--text3);font-variant-numeric:tabular-nums;margin-right:4px}
+.bpanel .o small{display:block;font-size:12px;font-weight:500;color:var(--text3)}
+.bpanel .o[aria-selected="true"]{background:color-mix(in srgb,var(--accent) 9%,var(--surface))}
+.bpanel .none{padding:16px 14px;color:var(--text3);font-size:14px}
+@media(max-width:640px){.bpanel .o{min-height:48px}.bpick>button.inp{min-height:46px}}
 .qgps{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .qgps .v{flex:1 1 200px;min-width:0;font-size:13px;color:var(--text2)}
 .qgps .v a{font-weight:700;color:var(--text)}
@@ -4241,16 +4256,61 @@ const Form = {
   },
   /* แผนเพิ่งซิงค์เข้ามา: ฟอร์มที่ยังไม่ได้กรอกอะไรเท่านั้นที่วาดใหม่ */
   plansChanged(){ if(['fqa','fsq','visit','sta'].indexOf(App.view)<0 || !this.s || this.editing || this.hasContent(this.s)) return;
-    if(document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+    if(document.querySelector('#bpick.open') || (document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))) return;
     this.planPrefill(); this.render(); },
   planSet(d,x){ d.branch=x.branch; d.bzm=(M.branchOf(x.branch)||{}).bzm||x.p.bzm||''; if(x.p.trainer) d.trainer=x.p.trainer; },
   pickPlan(id){ const x=formPlans(this.type).find(v=>v.p.id===id); if(!x) return;
     if(x.p.trainer) this.s.trainer=x.p.trainer;
     this.set('branch',x.branch); this.render(); },
-  planPick(L){
-    if(!L.length) return '';
-    const s=this.s, top=L.slice(0,6);
-    return `<div class="fplan"><span>สาขาตามแผน</span>${top.map(x=>`<button type="button" class="${x.g===0?'today':x.g===2?'late':''}" aria-pressed="${x.branch===s.branch}" onclick="Form.pickPlan('${attr(x.p.id)}')"><i>${x.g===2?'ค้าง ':''}${esc(x.day)}</i>${esc(x.branch)}${!x.mine&&x.p.trainer?` <small>· ${esc(x.p.trainer)}</small>`:''}</button>`).join('')}${L.length>top.length?`<small style="color:var(--text3);font-size:12.5px">อีก ${L.length-top.length} สาขาอยู่ในช่องเลือกสาขา</small>`:''}</div>`;
+
+  /* ---------- ช่องเลือกสาขา ---------- */
+  bpickHTML(pl){
+    const s=this.s, x=pl.find(v=>v.branch===s.branch);
+    return `<div class="bpick" id="bpick"><button type="button" class="inp" id="bpickBtn" aria-haspopup="listbox" aria-expanded="false" onclick="Form.bpOpen()"><span class="v${s.branch?'':' ph'}">${esc(s.branch||'เลือกสาขา')}</span>${x?`<span class="day ${x.g===0?'today':x.g===2?'late':''}">${x.g===2?'ค้าง ':''}${esc(x.day)}</span>`:''}<svg class="car" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></div>`;
+  },
+  bpOpen(){
+    const w=document.getElementById('bpick'); if(!w) return;
+    if(w.classList.contains('open')) return this.bpClose(true);
+    const d=document.createElement('div'); d.className='bpanel';
+    d.innerHTML='<input id="bpQ" type="search" autocomplete="off" placeholder="พิมพ์ค้นหาสาขา" aria-label="ค้นหาสาขา"><div class="lst" id="bpL" role="listbox" aria-label="สาขา"></div>';
+    w.appendChild(d); w.classList.add('open'); document.getElementById('bpickBtn').setAttribute('aria-expanded','true');
+    this.bpPaint('');
+    const q=document.getElementById('bpQ'), L=document.getElementById('bpL');
+    q.oninput=()=>this.bpPaint(q.value);
+    L.onclick=e=>{ const o=e.target.closest('.o'); if(o) this.bpPick(o.dataset.b,o.dataset.p); };
+    w.onkeydown=e=>{
+      const os=[...L.querySelectorAll('.o')], k=os.indexOf(document.activeElement);
+      if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); this.bpClose(true); }
+      else if(e.key==='ArrowDown'){ e.preventDefault(); (os[k+1]||os[0]||q).focus(); }
+      else if(e.key==='ArrowUp'){ e.preventDefault(); (k>0?os[k-1]:q).focus(); }
+      else if(e.key==='Enter' && document.activeElement===q && os.length){ e.preventDefault(); os[0].click(); }
+    };
+    this._bpOut=e=>{ if(!e.target.closest('#bpick')) this.bpClose(); };
+    setTimeout(()=>{ if(this._bpOut){ document.addEventListener('pointerdown',this._bpOut,true); document.addEventListener('focusin',this._bpOut,true); } },0);
+    /* จอสัมผัสไม่เปิดคีย์บอร์ดทันที ให้เห็นแผนก่อน */
+    if(matchMedia('(hover:hover)').matches) q.focus(); else { const a=L.querySelector('[aria-selected="true"]'); if(a) a.scrollIntoView({block:'nearest'}); }
+    const r=d.getBoundingClientRect(), bottom=innerHeight-(innerWidth<=640?150:16); if(r.bottom>bottom) scrollBy({top:Math.min(r.bottom-bottom, w.getBoundingClientRect().top-90), behavior:'smooth'});
+  },
+  bpClose(focus){
+    const w=document.getElementById('bpick');
+    if(this._bpOut){ document.removeEventListener('pointerdown',this._bpOut,true); document.removeEventListener('focusin',this._bpOut,true); this._bpOut=null; }
+    if(!w) return; const d=w.querySelector('.bpanel'); if(d) d.remove(); w.classList.remove('open'); w.onkeydown=null;
+    const b=document.getElementById('bpickBtn'); if(b){ b.setAttribute('aria-expanded','false'); if(focus) b.focus(); }
+  },
+  bpPaint(q){
+    const s=this.s, pl=this.editing?[]:formPlans(this.type), t=String(q||'').trim().toLowerCase().replace(/\s+/g,' '), hit=n=>!t || t.split(' ').every(w=>String(n).toLowerCase().includes(w));
+    const planned=new Set(pl.map(x=>x.branch)), nm=n=>{ const m=/^(\d{3,6})\s+(.+)$/.exec(n); return m?`<i>${m[1]}</i>${esc(m[2])}`:esc(n); };
+    const opt=(n,x)=>`<button type="button" class="o" role="option" aria-selected="${n===s.branch}" data-b="${attr(n)}"${x?` data-p="${attr(x.p.id)}"`:''}><b>${nm(n)}${x&&!x.mine&&x.p.trainer?`<small>${esc(x.p.trainer)}</small>`:''}</b>${x?`<span class="day ${x.g===0?'today':x.g===2?'late':''}">${x.g===2?'ค้าง ':''}${esc(x.day)}</span>`:''}</button>`;
+    const A=pl.filter(x=>hit(x.branch+' '+(x.p.trainer||''))), B=M.branches().filter(b=>!planned.has(b.name) && hit(b.name));
+    document.getElementById('bpL').innerHTML=(A.length?'<h4>ตามแผนตรวจ</h4>'+A.map(x=>opt(x.branch,x)).join(''):'')
+      +(B.length?`<h4>${pl.length?'สาขาอื่น':'ทุกสาขา'}</h4>`+B.map(b=>opt(b.name)).join(''):'')
+      +(A.length+B.length?'':'<div class="none">ไม่พบสาขาที่ค้นหา</div>');
+    document.getElementById('bpL').scrollTop=0;
+  },
+  bpPick(name,planId){
+    this.bpClose();
+    if(planId) this.pickPlan(planId); else { this.set('branch',name); this.render(); }
+    const b=document.getElementById('bpickBtn'); if(b) b.focus({preventScroll:true});
   },
 
   /* ---------- เก็บร่างฟอร์มไว้ในเครื่อง เผื่อออกจากหน้าไปก่อนกดบันทึก ---------- */
@@ -4336,7 +4396,7 @@ const Form = {
     /* STA (ซานตาเฟ่) — เข้า Visit ทีละหลายชั่วโมง รายงานจึงบอกเป็นช่วงเวลา เริ่ม–เสร็จ
        และมีผู้จัดการกะที่อยู่ในร้านตอนตรวจ (Duty Manager) เป็นคนรับทราบผลหน้างาน */
     const sta = this.type==='STA', pl = this.editing ? [] : formPlans(this.type);
-    return `<div class="card">
+    return `<div class="card fhead">
       <div class="hd"><span class="sec-no">1</span><h3>ข้อมูลการตรวจ</h3><div class="sp"></div>
         <span class="note">เลขที่ <span class="mono">${esc(s.id)}</span></span></div>
       <div class="bd">
@@ -4349,13 +4409,8 @@ const Form = {
                 <input type="time" class="inp" value="${attr(s.timeEnd||'')}" oninput="Form.set('timeEnd',this.value)" aria-label="เวลาเสร็จ"></div></div>`
             : `<div class="fld"><label class="lbl">เวลา</label><input type="time" class="inp" value="${attr(s.time)}" oninput="Form.set('time',this.value)"></div>`}
           <div class="fld" style="grid-column:span 2"><label class="lbl">สาขา</label>
-            <select class="inp" onchange="Form.set('branch',this.value)">
-              <option value="">— เลือกสาขา —</option>
-              ${pl.length?`<optgroup label="ตามแผนตรวจ">${pl.map(x=>`<option value="${attr(x.branch)}">${x.g===2?'ค้าง ':''}${esc(x.day)} · ${esc(x.branch)}</option>`).join('')}</optgroup><optgroup label="ทุกสาขา">`:''}
-              ${M.branches().map(b=>`<option ${b.name===s.branch?'selected':''}>${esc(b.name)}</option>`).join('')}
-            ${pl.length?'</optgroup>':''}</select></div>
+            ${this.bpickHTML(pl)}</div>
         </div>
-        ${this.planPick(pl)}
         <div class="grid ${sta?'g3':'g2'}" style="margin-top:14px">
           <div class="fld"><label class="lbl">ผู้จัดการเขต (BZM)</label>
             <div class="inp" style="background:var(--surface2);color:var(--text2);display:flex;align-items:center" id="bzmShow">${esc(s.bzm||'—')}</div></div>
@@ -4440,6 +4495,7 @@ const Form = {
 
   render(){
     syncTopH();
+    this.bpClose();
     const t=this.type;
     const host=document.getElementById('v-'+(t==='FQA'?'fqa':t==='FSQ'?'fsq':t==='STA'?'sta':'visit'));
     host.innerHTML = this.header() + (t==='FQA'?this.fqaBody():t==='FSQ'?this.fsqBody():t==='STA'?this.staBody():this.visitBody());
