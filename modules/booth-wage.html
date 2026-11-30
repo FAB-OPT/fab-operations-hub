@@ -73,7 +73,7 @@ td .in.w1{width:92px}td .in.w2{min-width:190px}td .in.w3{width:120px}
 <script>
 /* ค่าแรงพนักงานบูธ เจ๊แดง — เห็นเฉพาะ BZM และแอดมิน (สิทธิ์ plannerbooth / desk-wage) และต้องใส่ PIN
    เงินเดือนไม่อยู่ในไฟล์นี้และไม่เก็บในเครื่อง ดึงจากฐานข้อมูลผ่าน bw_get หลังใส่ PIN ถูกเท่านั้น (supabase/booth-wage.sql)
-   PIN และข้อมูลอยู่ในหน่วยความจำของหน้านี้ ปิดหน้า หรือไม่แตะ 10 นาที = ล็อกกลับ */
+   ใส่ PIN ครั้งเดียวต่อแท็บเบราว์เซอร์ (sessionStorage ผูกกับรหัสผู้ใช้) · กดล็อก ปิดแท็บ เปลี่ยนผู้ใช้ หรือไม่แตะ 30 นาที = ต้องใส่ใหม่ */
 (function () {
   'use strict';
   var H = window.HubMod, $ = function (id) { return document.getElementById(id); };
@@ -84,7 +84,7 @@ td .in.w1{width:92px}td .in.w2{min-width:190px}td .in.w3{width:120px}
   var DEFCFG = { monthDays: 30, dayHours: 8, ot: 1.5, otHol: 3 };
   var FC = { wage: 550, otHours: 4, otRate: 1.5, allowance: 200 }, FC_COL = 'b/jaedang/settings';
   var S = { pin: '', data: null, rev: 0, at: '', by: '', tab: 'rate', dirty: false, job: { name: '', rows: {} }, fc: null };
-  var idle = 0;
+  var idle = 0, IDLE = 30 * 60 * 1000;
 
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var num = function (v) { var x = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isFinite(x) ? x : null; };
@@ -113,7 +113,17 @@ td .in.w1{width:92px}td .in.w2{min-width:190px}td .in.w3{width:120px}
   function rpcErr(e) { var m = String((e && e.message) || e); return /Could not find the function|does not exist|PGRST202/.test(m) ? 'ยังไม่ได้ตั้งค่าฐานข้อมูลของหน้านี้ (รัน SQL ก่อน)' : 'ต่อฐานข้อมูลไม่ได้ ลองใหม่อีกครั้ง'; }
   function rpc(fn, a) { return H.SB.ready().then(function (ok) { if (!ok) throw new Error('db'); return H.SB.client().rpc(fn, a); }).then(function (r) { if (r.error) throw r.error; return r.data; }); }
 
+  var KEY = 'bw_unlock';
+  function remember() { try { sessionStorage.setItem(KEY, JSON.stringify({ u: H.Hub.userCode(), r: role, p: S.pin, t: Date.now() })); } catch (e) {} }
+  function forget() { try { sessionStorage.removeItem(KEY); } catch (e) {} }
+  function recall() { try { var x = JSON.parse(sessionStorage.getItem(KEY) || 'null'); if (x && x.u === H.Hub.userCode() && x.r === role && Date.now() - x.t < IDLE) return x.p; } catch (e) {} forget(); return ''; }
+  function opened(pin, d) {
+    S.pin = pin; S.rev = d.rev; S.at = d.at; S.by = d.by;
+    S.data = { cfg: (d.data && d.data.cfg) || {}, people: ((d.data && d.data.people) || []).map(function (p) { return Object.assign({ id: uid() }, p); }) };
+    S.tab = 'rate'; remember(); poke(); paint();
+  }
   function lockScreen(msg) {
+    forget();
     S.pin = ''; S.data = null; S.dirty = false; S.job = { name: '', rows: {} }; clearTimeout(idle);
     app.innerHTML = '<form class="lock" id="lf"><h1>ค่าแรงพนักงาน</h1><p>ข้อมูลเงินเดือน เฉพาะ BZM และแอดมิน<br>ใส่ PIN 6 หลักของ' + (role === 'admin' ? 'แอดมิน' : ' BZM') + '</p>' +
       '<input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" aria-label="PIN 6 หลัก"><button class="btn full" id="go">เปิดดู</button><div class="err" id="er" role="alert">' + esc(msg || '') + '</div></form>';
@@ -124,13 +134,11 @@ td .in.w1{width:92px}td .in.w2{min-width:190px}td .in.w3{width:120px}
       var pin = i.value; $('go').disabled = true; $('go').textContent = 'กำลังตรวจ…';
       rpc('bw_get', { p_role: role, p_pin: pin }).then(function (d) {
         if (!d.ok) throw { known: ERR[d.error] || 'เปิดไม่ได้' };
-        S.pin = pin; S.rev = d.rev; S.at = d.at; S.by = d.by;
-        S.data = { cfg: (d.data && d.data.cfg) || {}, people: ((d.data && d.data.people) || []).map(function (p) { return Object.assign({ id: uid() }, p); }) };
-        S.tab = 'rate'; poke(); paint();
+        opened(pin, d);
       }).catch(function (x) { $('go').disabled = false; $('go').textContent = 'เปิดดู'; $('er').textContent = x.known || rpcErr(x); i.value = ''; i.focus(); });
     };
   }
-  function poke() { if (!S.data) return; clearTimeout(idle); idle = setTimeout(function () { lockScreen(S.dirty ? 'ล็อกอัตโนมัติ · รายการที่ยังไม่บันทึกถูกยกเลิก' : 'ล็อกอัตโนมัติเพราะไม่ได้ใช้งาน 10 นาที'); }, 10 * 60 * 1000); }
+  function poke() { if (!S.data) return; if (S.pin) remember(); clearTimeout(idle); idle = setTimeout(function () { lockScreen(S.dirty ? 'ล็อกอัตโนมัติ · รายการที่ยังไม่บันทึกถูกยกเลิก' : 'ล็อกอัตโนมัติเพราะไม่ได้ใช้งาน 30 นาที'); }, IDLE); }
   ['pointerdown', 'keydown'].forEach(function (t) { addEventListener(t, poke, true); });
 
   /* ───────── หน้า ───────── */
@@ -290,12 +298,15 @@ td .in.w1{width:92px}td .in.w2{min-width:190px}td .in.w3{width:120px}
   function setPin(b) {
     var t = $('pt').value, p = $('p1').value; if (!/^\d{6}$/.test(p)) { toast(ERR.bad_format); return; } if (p !== $('p2').value) { toast('PIN สองช่องไม่ตรงกัน'); return; }
     b.disabled = true;
-    rpc('bw_set_pin', { p_pin: S.pin, p_target: t, p_new: p }).then(function (d) { b.disabled = false; if (!d.ok) { toast(ERR[d.error] || 'เปลี่ยนไม่ได้'); return; } if (t === 'admin') S.pin = p; panePin(); toast('เปลี่ยน PIN แล้ว'); }, function (x) { b.disabled = false; toast(rpcErr(x)); });
+    rpc('bw_set_pin', { p_pin: S.pin, p_target: t, p_new: p }).then(function (d) { b.disabled = false; if (!d.ok) { toast(ERR[d.error] || 'เปลี่ยนไม่ได้'); return; } if (t === 'admin') { S.pin = p; remember(); } panePin(); toast('เปลี่ยน PIN แล้ว'); }, function (x) { b.disabled = false; toast(rpcErr(x)); });
   }
   addEventListener('beforeunload', function (e) { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
 
   app.innerHTML = '<div class="empty">กำลังตรวจสิทธิ์…</div>';
-  function gate() { if (!H.can('plannerbooth', 'desk-wage', DEF)) { app.innerHTML = '<div class="empty">หน้านี้เปิดให้เฉพาะ BZM และแอดมิน</div>'; return; } lockScreen(); }
+  function gate() { if (!H.can('plannerbooth', 'desk-wage', DEF)) { app.innerHTML = '<div class="empty">หน้านี้เปิดให้เฉพาะ BZM และแอดมิน</div>'; return; }
+    var p = recall(); if (!p) { lockScreen(); return; }
+    rpc('bw_get', { p_role: role, p_pin: p }).then(function (d) { if (d.ok) opened(p, d); else lockScreen(ERR[d.error]); }, function (x) { lockScreen(rpcErr(x)); });
+  }
   var done = false, go = function () { if (!done) { done = true; gate(); } }, tm = setTimeout(go, 6000);
   H.Cfg.loadSb().then(function () { clearTimeout(tm); go(); }, function () { clearTimeout(tm); go(); });
 })();
