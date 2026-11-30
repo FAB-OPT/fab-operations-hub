@@ -351,6 +351,14 @@ select.inp{appearance:none;background-image:url("data:image/svg+xml;charset=utf8
 .qth div{position:relative;width:76px;height:76px;border-radius:9px;overflow:hidden;border:1px solid var(--border)}
 .qth img{width:100%;height:100%;object-fit:cover;display:block;cursor:zoom-in}
 .qth button{position:absolute;top:0;right:0;width:32px;height:32px;border:0;background:rgba(17,24,39,.72);color:#fff;border-bottom-left-radius:9px;cursor:pointer}
+.fplan{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.fplan>span{font-size:12.5px;font-weight:700;color:var(--text2)}
+.fplan button{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:10px;min-height:38px;padding:5px 12px;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;text-align:left;line-height:1.35}
+.fplan button i{font-style:normal;font-weight:700;color:var(--text2);margin-right:6px}
+.fplan button.today i{color:#15803D}.fplan button.late i{color:#B91C1C}
+.fplan button[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.fplan button small{color:var(--text3);font-weight:500}
+@media(max-width:640px){.fplan>span{width:100%}.fplan button{min-height:44px;flex:1 1 100%}}
 .qgps{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .qgps .v{flex:1 1 200px;min-width:0;font-size:13px;color:var(--text2)}
 .qgps .v a{font-weight:700;color:var(--text)}
@@ -3228,6 +3236,7 @@ const Cloud = {
         if(App.view==='dash') Dash.render();
         else if(App.view==='list') Rec.render();
         else if(App.view==='io') IO.stats();
+        Form.plansChanged();
       }
       return this.flush();
     });
@@ -3254,7 +3263,7 @@ const Cloud = {
     }
     this.paint();
     this.pull().then(changed=>{
-      if(changed){ Dash.render(); if(App.view==='list') Rec.render(); }
+      if(changed){ Dash.render(); if(App.view==='list') Rec.render(); Form.plansChanged(); }
       return this.flush();
     });
     this.startAuto();
@@ -4189,20 +4198,21 @@ const Form = {
     this.type=type;
     this.editing=!!rec;
     if(rec){ this.drafts[type]=JSON.parse(JSON.stringify(rec)); this.render(); return; }   // แก้ไขรายการเดิม
-    if(!this.drafts[type]){ this.drafts[type]=this.blank(type); this.render(); return; }    // ไม่มีร่างค้าง → ฟอร์มเปล่า
+    if(!this.drafts[type]){ this.drafts[type]=this.blank(type); this.planPrefill(); this.render(); return; }    // ไม่มีร่างค้าง → ฟอร์มเปล่า
     this.refreshClock();                                                                    // ร่างค้าง → เวลาต้องเป็นของตอนนี้
     if(type==='FQA') this.syncChecks();
+    this.planPrefill();
     this.render();                                                                          // มีร่างค้าง → โชว์ไว้ก่อน
     if(this.hasContent(this.drafts[type])){                                                 // แล้วถามว่าจะทำต่อหรือเริ่มใหม่
       App.confirm({icon:'📝', title:'ทำแบบฟอร์มต่อ?', danger:false, okText:'ทำต่อ', cancelText:'เริ่มใหม่',
         msg:`มี${TYPE_LABEL[type]||'ฟอร์ม'}ที่กรอกค้างไว้ ยังไม่ได้บันทึก\nต้องการทำต่อ หรือเริ่มกรอกใหม่?`,
-        onCancel:()=>{ this.drafts[type]=this.blank(type); this.persist(); if(this.type===type) this.render(); }});
+        onCancel:()=>{ this.drafts[type]=this.blank(type); if(this.type===type) this.planPrefill(); this.persist(); if(this.type===type) this.render(); }});
     }
   },
   /* ร่างมีข้อมูลที่ผู้ใช้กรอกไว้จริงหรือยัง (ไม่นับวันที่/เวลา/ผู้ตรวจที่เติมอัตโนมัติ) */
   hasContent(d){
     if(!d) return false;
-    if((d.branch||'').trim()) return true;
+    if((d.branch||'').trim() && !d.planAuto) return true;
     if(d.type==='FQA') return (d.materials&&d.materials.length>0) || (d.checks||[]).some(c=>c.result||c.detail||c.fix) || (d.menus||[]).some(m=>(m.menu||'').trim()||m.detail||m.fix);
     if(d.type==='FSQ') return (d.complaint||'').trim() || (d.menu||'').trim() || (d.issues||[]).some(i=>i.problem||i.immediate||i.cause||i.prevention||i.advice);
     if(d.type==='STA') return Object.keys(d.marks||{}).length>0 || (d.verify||[]).some(v=>(v.name||'').trim()) || (d.comment||'').trim();
@@ -4220,6 +4230,28 @@ const Form = {
     this.drafts[this.type]=this.blank(this.type); this.render(); this.persist(); App.toast('ล้างฟอร์มแล้ว'); }}); },
 
   get s(){ return this.drafts[this.type]; },
+
+  /* ฟอร์มใหม่: มีแผนของเราวันนี้สาขาเดียว = เลือกให้เลย (เปลี่ยนเป็นสาขาอื่นได้) */
+  planPrefill(){
+    const d=this.s; if(!d || this.editing) return;
+    if(d.planAuto && !this.hasContent(d)){ d.branch=''; d.bzm=''; delete d.planAuto; }
+    if((d.branch||'').trim() || this.hasContent(d)) return;
+    const L=formPlans(this.type).filter(x=>x.g===0 && x.mine);
+    if(L.length===1){ this.planSet(d,L[0]); d.planAuto=true; }
+  },
+  /* แผนเพิ่งซิงค์เข้ามา: ฟอร์มที่ยังไม่ได้กรอกอะไรเท่านั้นที่วาดใหม่ */
+  plansChanged(){ if(['fqa','fsq','visit','sta'].indexOf(App.view)<0 || !this.s || this.editing || this.hasContent(this.s)) return;
+    if(document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+    this.planPrefill(); this.render(); },
+  planSet(d,x){ d.branch=x.branch; d.bzm=(M.branchOf(x.branch)||{}).bzm||x.p.bzm||''; if(x.p.trainer) d.trainer=x.p.trainer; },
+  pickPlan(id){ const x=formPlans(this.type).find(v=>v.p.id===id); if(!x) return;
+    if(x.p.trainer) this.s.trainer=x.p.trainer;
+    this.set('branch',x.branch); this.render(); },
+  planPick(L){
+    if(!L.length) return '';
+    const s=this.s, top=L.slice(0,6);
+    return `<div class="fplan"><span>สาขาตามแผน</span>${top.map(x=>`<button type="button" class="${x.g===0?'today':x.g===2?'late':''}" aria-pressed="${x.branch===s.branch}" onclick="Form.pickPlan('${attr(x.p.id)}')"><i>${x.g===2?'ค้าง ':''}${esc(x.day)}</i>${esc(x.branch)}${!x.mine&&x.p.trainer?` <small>· ${esc(x.p.trainer)}</small>`:''}</button>`).join('')}${L.length>top.length?`<small style="color:var(--text3);font-size:12.5px">อีก ${L.length-top.length} สาขาอยู่ในช่องเลือกสาขา</small>`:''}</div>`;
+  },
 
   /* ---------- เก็บร่างฟอร์มไว้ในเครื่อง เผื่อออกจากหน้าไปก่อนกดบันทึก ---------- */
   dkey(){ return 'fqa_drafts_'+(Brand.cur||'jaedaeng'); },
@@ -4252,7 +4284,7 @@ const Form = {
        จำไว้ที่ตัวร่าง ไม่ใช่ตัวแปรลอย เพราะร่างค้างข้ามการปิดแอปได้ */
     if(path==='time') this.s.timeEdited = true;
     if(path==='date') this.s.dateEdited = true;
-    if(path==='branch'){ const b=M.branchOf(val); this.s.bzm=b?b.bzm:''; delete this.s.branchAuto;
+    if(path==='branch'){ const b=M.branchOf(val); this.s.bzm=b?b.bzm:''; delete this.s.branchAuto; delete this.s.planAuto;
       const el=document.getElementById('bzmShow'); if(el) el.textContent=this.s.bzm||'—';
       /* STA — เปลี่ยนสาขาแล้วผลครั้งก่อนต้องเปลี่ยนตาม
          คะแนนที่กรอกเองไว้เป็นของสาขาเดิม ติดไปสาขาใหม่จะเทียบผิดสาขา จึงล้างทิ้ง */
@@ -4303,7 +4335,7 @@ const Form = {
     const s=this.s;
     /* STA (ซานตาเฟ่) — เข้า Visit ทีละหลายชั่วโมง รายงานจึงบอกเป็นช่วงเวลา เริ่ม–เสร็จ
        และมีผู้จัดการกะที่อยู่ในร้านตอนตรวจ (Duty Manager) เป็นคนรับทราบผลหน้างาน */
-    const sta = this.type==='STA';
+    const sta = this.type==='STA', pl = this.editing ? [] : formPlans(this.type);
     return `<div class="card">
       <div class="hd"><span class="sec-no">1</span><h3>ข้อมูลการตรวจ</h3><div class="sp"></div>
         <span class="note">เลขที่ <span class="mono">${esc(s.id)}</span></span></div>
@@ -4319,15 +4351,17 @@ const Form = {
           <div class="fld" style="grid-column:span 2"><label class="lbl">สาขา</label>
             <select class="inp" onchange="Form.set('branch',this.value)">
               <option value="">— เลือกสาขา —</option>
+              ${pl.length?`<optgroup label="ตามแผนตรวจ">${pl.map(x=>`<option value="${attr(x.branch)}">${x.g===2?'ค้าง ':''}${esc(x.day)} · ${esc(x.branch)}</option>`).join('')}</optgroup><optgroup label="ทุกสาขา">`:''}
               ${M.branches().map(b=>`<option ${b.name===s.branch?'selected':''}>${esc(b.name)}</option>`).join('')}
-            </select></div>
+            ${pl.length?'</optgroup>':''}</select></div>
         </div>
+        ${this.planPick(pl)}
         <div class="grid ${sta?'g3':'g2'}" style="margin-top:14px">
           <div class="fld"><label class="lbl">ผู้จัดการเขต (BZM)</label>
             <div class="inp" style="background:var(--surface2);color:var(--text2);display:flex;align-items:center" id="bzmShow">${esc(s.bzm||'—')}</div></div>
           <div class="fld"><label class="lbl">ผู้ตรวจ (Trainer)</label>
             <select class="inp" onchange="Form.set('trainer',this.value)">
-              ${(QSC.on()?[...new Set([...M.trainers(),s.trainer].filter(Boolean))]:M.trainers()).map(t=>`<option ${t===s.trainer?'selected':''}>${esc(t)}</option>`).join('')}
+              ${[...new Set([...M.trainers(),s.trainer].filter(Boolean))].map(t=>`<option ${t===s.trainer?'selected':''}>${esc(t)}</option>`).join('')}
             </select></div>
           ${sta?`<div class="fld"><label class="lbl">${QSC.on()?'ผู้รับการตรวจ':'Duty Manager'}</label>
             <input class="inp" list="rl-mgr" autocomplete="off" ${QSC.on()?'aria-label="ผู้รับการตรวจ"':`placeholder="${attr(Roster.ph(s.branch,'mgr','ชื่อผู้จัดการกะที่อยู่ในร้าน'))}"`} value="${attr(s.dutyManager||'')}" oninput="Form.staDuty(this.value,event)"></div>`:''}
@@ -5247,7 +5281,7 @@ const Form = {
     }
     const err=this.validate();
     if(err) return App.toast(err);
-    const rec=JSON.parse(JSON.stringify(this.s));
+    const rec=JSON.parse(JSON.stringify(this.s)); delete rec.planAuto;
     /* ชื่อ-นามสกุลตามโปรไฟล์ฮับ สำหรับ "ผู้ออกรายงาน" — คิดก่อนตั้ง createdBy
        ใบเก่าที่มีคนมาแก้ทีหลัง ต้องได้ชื่อของคนบันทึกครั้งแรก ไม่ใช่คนที่กดแก้ */
     if(!rec.createdByName) rec.createdByName = rec.createdBy ? issuerName(rec) : Hub.fullName();
@@ -5434,6 +5468,23 @@ function planState(p){
     .find(r=>r.date>=p.date && r.date<=end);
   if(hit) return {s:'done', on:hit.date, id:hit.id};
   return { s: p.date < todayISO() ? 'overdue' : 'upcoming' };
+}
+/* แผนที่ยังไม่ได้ตรวจ สำหรับเลือกสาขาในฟอร์ม (ทุกแบรนด์): วันนี้ → ที่จะถึงใน 14 วัน → ค้างไม่เกิน 30 วัน · แผนของคนที่ล็อกอินขึ้นก่อน
+   รหัสพนักงาน → ชื่อผู้ตรวจในแผน ตรงกับที่ Planner OPT-TR ใช้ */
+const PLAN_ME={'601183':'กันตภณ ลาภมงคลนาวิน','690201':'วัชระ อารีเอื้อ','690202':'ไพรวัลย์ กิ่งทุม','690153':'ชีวารัตน์ เกิดลาภอนันต์'};
+function planMine(p){
+  const c=String((Hub.session()||{}).code||''), t=String(p.trainer||'').trim();
+  return !!c && ((!!p.trainerCode && String(p.trainerCode)===c) || (!!t && (t===PLAN_ME[c] || t===Hub.fullName() || (Brand.cur==='yamachan' && t===M.trainerMe()))));
+}
+function formPlans(type){
+  const day=n=>new Date(Date.now()+7*3600e3+n*864e5).toISOString().slice(0,10), t0=day(0), from=day(-30), to=day(14), k=planType(type), seen=new Set(), out=[];
+  plans().filter(p=>p.date>=from && p.date<=to && planType(p.ptype)===k)
+    .map(p=>({p:p, mine:planMine(p), g:p.date===t0?0:p.date>t0?1:2}))
+    .sort((a,b)=>a.g-b.g || (b.mine-a.mine) || (a.g===2 ? (a.p.date<b.p.date?1:-1) : (a.p.date<b.p.date?-1:a.p.date>b.p.date?1:0)))
+    .forEach(x=>{ const key=branchKey(x.p.branch); if(seen.has(key)) return;
+      const b=M.branches().find(v=>branchKey(v.name)===key); if(!b || planState(x.p).s==='done') return;
+      seen.add(key); x.branch=b.name; x.day=x.g===0?'วันนี้':fmtDMY(x.p.date).slice(0,5); out.push(x); });
+  return out;
 }
 const PLAN_BADGE={ done:['ตรวจแล้ว','p-pass'], overdue:['เกินกำหนด','p-fail'], upcoming:['รอตรวจ','p-warn'] };
 const planBadge = s => `<span class="pill ${PLAN_BADGE[s][1]}">${PLAN_BADGE[s][0]}</span>`;
@@ -7383,7 +7434,7 @@ const Plan = {
       : (p.ptype==='VISIT'||p.ptype==='STA') ? (Brand.has('STA')?'sta':'visit')
       : 'fqa';
     App.go(view);
-    const d=Form.s; d.branch=p.branch; d.bzm=p.bzm||(M.branchOf(p.branch)||{}).bzm||''; if(p.trainer) d.trainer=p.trainer;
+    const d=Form.s; delete d.planAuto; d.branch=p.branch; d.bzm=p.bzm||(M.branchOf(p.branch)||{}).bzm||''; if(p.trainer) d.trainer=p.trainer;
     Form.render(); App.toast('เปิดฟอร์ม'+(PLAN_TYPE[p.ptype]||'FQA')+'สำหรับ '+p.branch);
   }
 };
