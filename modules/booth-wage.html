@@ -73,7 +73,7 @@ td .in.w1{width:92px}td .in.w2{min-width:190px}td .in.w3{width:120px}
 <script>
 /* ค่าแรงพนักงานบูธ เจ๊แดง — เห็นเฉพาะ BZM และแอดมิน (สิทธิ์ plannerbooth / desk-wage) และต้องใส่ PIN
    เงินเดือนไม่อยู่ในไฟล์นี้และไม่เก็บในเครื่อง ดึงจากฐานข้อมูลผ่าน bw_get หลังใส่ PIN ถูกเท่านั้น (supabase/booth-wage.sql)
-   ใส่ PIN ครั้งเดียวต่อแท็บเบราว์เซอร์ (sessionStorage ผูกกับรหัสผู้ใช้) · กดล็อก ปิดแท็บ เปลี่ยนผู้ใช้ หรือไม่แตะ 30 นาที = ต้องใส่ใหม่ */
+   ใช้ตามสิทธิ์ของฮับ: ยืนยันเครื่องด้วย PIN ครั้งแรกครั้งเดียว (localStorage แยกตามบทบาท) ครั้งต่อไปเข้าได้เลย */
 (function () {
   'use strict';
   var H = window.HubMod, $ = function (id) { return document.getElementById(id); };
@@ -84,7 +84,6 @@ td .in.w1{width:92px}td .in.w2{min-width:190px}td .in.w3{width:120px}
   var DEFCFG = { monthDays: 30, dayHours: 8, ot: 1.5, otHol: 3 };
   var FC = { wage: 550, otHours: 4, otRate: 1.5, allowance: 200 }, FC_COL = 'b/jaedang/settings';
   var S = { pin: '', data: null, rev: 0, at: '', by: '', tab: 'rate', dirty: false, job: { name: '', rows: {} }, fc: null };
-  var idle = 0, IDLE = 30 * 60 * 1000;
 
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var num = function (v) { var x = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isFinite(x) ? x : null; };
@@ -113,19 +112,19 @@ td .in.w1{width:92px}td .in.w2{min-width:190px}td .in.w3{width:120px}
   function rpcErr(e) { var m = String((e && e.message) || e); return /Could not find the function|does not exist|PGRST202/.test(m) ? 'ยังไม่ได้ตั้งค่าฐานข้อมูลของหน้านี้ (รัน SQL ก่อน)' : 'ต่อฐานข้อมูลไม่ได้ ลองใหม่อีกครั้ง'; }
   function rpc(fn, a) { return H.SB.ready().then(function (ok) { if (!ok) throw new Error('db'); return H.SB.client().rpc(fn, a); }).then(function (r) { if (r.error) throw r.error; return r.data; }); }
 
-  var KEY = 'bw_unlock';
-  function remember() { try { sessionStorage.setItem(KEY, JSON.stringify({ u: H.Hub.userCode(), r: role, p: S.pin, t: Date.now() })); } catch (e) {} }
-  function forget() { try { sessionStorage.removeItem(KEY); } catch (e) {} }
-  function recall() { try { var x = JSON.parse(sessionStorage.getItem(KEY) || 'null'); if (x && x.u === H.Hub.userCode() && x.r === role && Date.now() - x.t < IDLE) return x.p; } catch (e) {} forget(); return ''; }
+  var KEY = 'bw_device_' + role;
+  function remember() { try { localStorage.setItem(KEY, S.pin); } catch (e) {} }
+  function forget() { try { localStorage.removeItem(KEY); } catch (e) {} }
+  function recall() { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
   function opened(pin, d) {
     S.pin = pin; S.rev = d.rev; S.at = d.at; S.by = d.by;
     S.data = { cfg: (d.data && d.data.cfg) || {}, people: ((d.data && d.data.people) || []).map(function (p) { return Object.assign({ id: uid() }, p); }) };
-    S.tab = 'rate'; remember(); poke(); paint();
+    S.tab = 'rate'; remember(); paint();
   }
   function lockScreen(msg) {
     forget();
-    S.pin = ''; S.data = null; S.dirty = false; S.job = { name: '', rows: {} }; clearTimeout(idle);
-    app.innerHTML = '<form class="lock" id="lf"><h1>ค่าแรงพนักงาน</h1><p>ข้อมูลเงินเดือน เฉพาะ BZM และแอดมิน<br>ใส่ PIN 6 หลักของ' + (role === 'admin' ? 'แอดมิน' : ' BZM') + '</p>' +
+    S.pin = ''; S.data = null; S.dirty = false; S.job = { name: '', rows: {} };
+    app.innerHTML = '<form class="lock" id="lf"><h1>ค่าแรงพนักงาน</h1><p>ข้อมูลเงินเดือน เฉพาะ BZM และแอดมิน<br>ครั้งแรกของเครื่องนี้ ยืนยันด้วย PIN ' + (role === 'admin' ? 'แอดมิน' : 'BZM') + ' ครั้งเดียว<br>ครั้งต่อไปเข้าได้เลยตามสิทธิ์ของฮับ</p>' +
       '<input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" aria-label="PIN 6 หลัก"><button class="btn full" id="go">เปิดดู</button><div class="err" id="er" role="alert">' + esc(msg || '') + '</div></form>';
     var i = $('pin'); i.focus();
     i.oninput = function () { i.value = i.value.replace(/\D/g, ''); $('er').textContent = ''; };
@@ -138,15 +137,15 @@ td .in.w1{width:92px}td .in.w2{min-width:190px}td .in.w3{width:120px}
       }).catch(function (x) { $('go').disabled = false; $('go').textContent = 'เปิดดู'; $('er').textContent = x.known || rpcErr(x); i.value = ''; i.focus(); });
     };
   }
-  function poke() { if (!S.data) return; if (S.pin) remember(); clearTimeout(idle); idle = setTimeout(function () { lockScreen(S.dirty ? 'ล็อกอัตโนมัติ · รายการที่ยังไม่บันทึกถูกยกเลิก' : 'ล็อกอัตโนมัติเพราะไม่ได้ใช้งาน 30 นาที'); }, IDLE); }
-  ['pointerdown', 'keydown'].forEach(function (t) { addEventListener(t, poke, true); });
+  /* เน็ตหลุดหรือฐานข้อมูลล็อกชั่วคราว: ไม่ลืมเครื่อง ให้ลองใหม่ได้ */
+  function retryScreen(msg) { app.innerHTML = '<div class="lock"><h1>ค่าแรงพนักงาน</h1><p>' + esc(msg) + '</p><button class="btn full" id="rt">ลองใหม่</button></div>'; $('rt').onclick = gate; }
 
   /* ───────── หน้า ───────── */
   function paint() {
     var tabs = [['rate', 'รายชื่อ & อัตรา'], ['job', 'คำนวณตามงาน'], ['cost', 'ต้นทุนแรงงานต่องาน']];
     if (role === 'admin') tabs.push(['pin', 'PIN']);
     var when = S.rev ? 'แก้ล่าสุด ' + new Date(S.at).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' }) + (S.by ? ' · ' + esc(S.by) : '') : 'ยังไม่มีข้อมูล';
-    app.innerHTML = '<div class="hd"><div><div class="ph-title">ค่าแรงพนักงาน บูธเจ๊แดง</div><div class="ph-sub">' + when + '</div></div><span class="sp"></span><button class="btn ghost sm" data-a="lock">ล็อก</button></div>' +
+    app.innerHTML = '<div class="hd"><div><div class="ph-title">ค่าแรงพนักงาน บูธเจ๊แดง</div><div class="ph-sub">' + when + '</div></div><span class="sp"></span><button class="btn ghost sm" data-a="lock">เลิกจำเครื่องนี้</button></div>' +
       '<div class="segbar" role="tablist">' + tabs.map(function (t) { return '<button class="tab" role="tab" data-tab="' + t[0] + '" aria-selected="' + (S.tab === t[0]) + '">' + t[1].replace(/&/g, '&amp;') + '</button>'; }).join('') + '</div><div id="pane"></div>' +
       '<div class="save" id="sv" ' + (S.dirty ? '' : 'hidden') + '><b>มีรายการที่ยังไม่บันทึก</b><button class="btn ghost sm" data-a="undo">ยกเลิก</button><button class="btn sm" data-a="save">บันทึก</button></div>';
     ({ rate: paneRate, job: paneJob, cost: paneCost, pin: panePin })[S.tab]();
@@ -217,7 +216,7 @@ td .in.w1{width:92px}td .in.w2{min-width:190px}td .in.w3{width:120px}
   function oth() { return fmt((num(S.fc.wage) || 0) / 8 * (num(S.fc.otRate) || 0)); }
 
   function panePin() {
-    $('pane').innerHTML = '<div class="cfg" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))"><label>เปลี่ยน PIN ของ<select class="in" id="pt"><option value="bzm">BZM (ดูและคำนวณ)</option><option value="admin">แอดมิน (แก้ไขได้)</option></select></label><label>PIN ใหม่ 6 หลัก<input class="in n" id="p1" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></label><label>ใส่อีกครั้ง<input class="in n" id="p2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></label></div><div class="bar"><button class="btn" data-a="pin">เปลี่ยน PIN</button></div><p class="note">บอก PIN ของ BZM เฉพาะคนที่ต้องดูค่าแรงบูธเจ๊แดง · ใส่ผิด 5 ครั้งใน 10 นาที ระบบล็อก 10 นาที</p>';
+    $('pane').innerHTML = '<div class="cfg" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))"><label>เปลี่ยน PIN ของ<select class="in" id="pt"><option value="bzm">BZM (ดูและคำนวณ)</option><option value="admin">แอดมิน (แก้ไขได้)</option></select></label><label>PIN ใหม่ 6 หลัก<input class="in n" id="p1" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></label><label>ใส่อีกครั้ง<input class="in n" id="p2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></label></div><div class="bar"><button class="btn" data-a="pin">เปลี่ยน PIN</button></div><p class="note">ใช้ PIN แค่ครั้งแรกของแต่ละเครื่อง · เปลี่ยน PIN = เครื่องที่จำไว้ทุกเครื่องต้องใส่ใหม่หนึ่งครั้ง · ใส่ผิด 5 ครั้งใน 10 นาที ระบบล็อก 10 นาที</p>';
   }
 
   /* ───────── นำเข้า Excel (รูปแบบไฟล์ ค่าแรงพนักงาน ชีตแรก) ───────── */
@@ -268,7 +267,7 @@ td .in.w1{width:92px}td .in.w2{min-width:190px}td .in.w3{width:120px}
   app.addEventListener('click', function (e) {
     var tb = e.target.closest('[data-tab]'); if (tb) { S.tab = tb.dataset.tab; paint(); return; }
     var b = e.target.closest('[data-a]'); if (!b) return; var a = b.dataset.a;
-    if (a === 'lock') { if (!S.dirty || confirm('มีรายการที่ยังไม่บันทึก ล็อกโดยไม่บันทึก?')) lockScreen(); }
+    if (a === 'lock') { if (!S.dirty || confirm('มีรายการที่ยังไม่บันทึก ออกโดยไม่บันทึก?')) lockScreen(); }
     else if (a === 'add') { S.data.people.push({ id: uid(), nick: '', name: '', dept: '', salary: '' }); setDirty(); paint(); var q = document.querySelectorAll('[data-k="nick"]'); q[q.length - 1].focus(); }
     else if (a === 'del') { var i = S.data.people.findIndex(function (x) { return x.id === b.dataset.id; }), p = S.data.people[i]; if (p && confirm('ลบ ' + (p.nick || p.name || 'แถวนี้') + ' ออกจากรายชื่อ?')) { S.data.people.splice(i, 1); setDirty(); paint(); } }
     else if (a === 'imp') $('xf').click();
@@ -280,7 +279,7 @@ td .in.w1{width:92px}td .in.w2{min-width:190px}td .in.w3{width:120px}
     else if (a === 'fcsave') saveFc(b);
     else if (a === 'pin') setPin(b);
   });
-  function reload() { rpc('bw_get', { p_role: role, p_pin: S.pin }).then(function (d) { if (!d.ok) { lockScreen(ERR[d.error]); return; } S.rev = d.rev; S.at = d.at; S.by = d.by; S.data = { cfg: d.data.cfg || {}, people: (d.data.people || []).map(function (p) { return Object.assign({ id: uid() }, p); }) }; S.dirty = false; paint(); }, function (x) { toast(rpcErr(x)); }); }
+  function reload() { rpc('bw_get', { p_role: role, p_pin: S.pin }).then(function (d) { if (!d.ok) { if (d.error === 'bad') lockScreen('PIN ถูกเปลี่ยนแล้ว ใส่ PIN ใหม่'); else toast(ERR[d.error] || 'โหลดไม่ได้'); return; } S.rev = d.rev; S.at = d.at; S.by = d.by; S.data = { cfg: d.data.cfg || {}, people: (d.data.people || []).map(function (p) { return Object.assign({ id: uid() }, p); }) }; S.dirty = false; paint(); }, function (x) { toast(rpcErr(x)); }); }
   function save(b) {
     var P = S.data.people.filter(function (p) { return String(p.nick || '').trim() || String(p.name || '').trim(); });
     b.disabled = true;
@@ -305,7 +304,7 @@ td .in.w1{width:92px}td .in.w2{min-width:190px}td .in.w3{width:120px}
   app.innerHTML = '<div class="empty">กำลังตรวจสิทธิ์…</div>';
   function gate() { if (!H.boothDesk() || !H.can('plannerbooth', 'desk-wage', DEF)) { app.innerHTML = '<div class="empty">' + (H.boothDesk() ? 'หน้านี้เปิดให้เฉพาะ BZM และแอดมิน' : 'ตอนนี้หน้านี้เปิดให้เฉพาะแอดมิน') + '</div>'; return; }
     var p = recall(); if (!p) { lockScreen(); return; }
-    rpc('bw_get', { p_role: role, p_pin: p }).then(function (d) { if (d.ok) opened(p, d); else lockScreen(ERR[d.error]); }, function (x) { lockScreen(rpcErr(x)); });
+    rpc('bw_get', { p_role: role, p_pin: p }).then(function (d) { if (d.ok) opened(p, d); else if (d.error === 'bad') lockScreen('PIN ถูกเปลี่ยนแล้ว ใส่ PIN ใหม่'); else retryScreen(ERR[d.error] || 'เปิดไม่ได้'); }, function (x) { retryScreen(rpcErr(x)); });
   }
   var done = false, go = function () { if (!done) { done = true; gate(); } }, tm = setTimeout(go, 6000);
   H.Cfg.loadSb().then(function () { clearTimeout(tm); go(); }, function () { clearTimeout(tm); go(); });
