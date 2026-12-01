@@ -1871,11 +1871,11 @@ function fcPanel(atEnd){
 /* menus & BOM */
 function viewMenus(){
   const head=`<div class="row" style="justify-content:space-between"><div><h1>เมนู &amp; BOM</h1><p class="muted" style="margin:2px 0 0">ต้นทุนต่อหน่วยคิดจาก BOM ใช้คำนวณ COGS ใน P&amp;L (ใส่ต้นทุนวัตถุดิบไม่รวม VAT)</p></div>
-    ${S.isAdmin&&S.editMenu===null?`<div class="row" style="gap:8px"><button class="btn sec" id="bomImpBtn" type="button">นำเข้า BOM จาก Excel</button><input type="file" id="bomImpFile" accept=".xlsx" hidden><button class="btn" id="newMenu" type="button">+ เพิ่มเมนู</button></div>`:""}</div>`;
+    ${S.isAdmin&&S.editMenu===null?`<div class="row" style="gap:8px"><button class="btn sec" id="bomImpBtn" type="button">นำเข้า BOM / ต้นทุน จาก Excel</button><input type="file" id="bomImpFile" accept=".xlsx" hidden><button class="btn" id="newMenu" type="button">+ เพิ่มเมนู</button></div>`:""}</div>`;
   if(S.editMenu!==null)return head+menuEditor();
   if(!S.mnReady)return head+`<div class="empty">กำลังโหลดเมนู…</div>`;
-  if(!S.menus.length)return head+bomImportPanel()+`<div class="empty">ยังไม่มีเมนู${S.isAdmin?"<br>เพิ่มเมนูพร้อม BOM หรือกด “นำเข้า BOM จาก Excel” เพื่อให้ P&amp;L คำนวณต้นทุนได้":""}</div>`+(inlineFc()?"":fcPanel());
-  return head+bomImportPanel()+(inlineFc()?"":fcPanel(true))+`<div class="tbl-wrap"><table class="rt"><thead><tr><th>เมนู / ชุด</th><th class="r">ราคาขาย</th><th class="r">ราคาไม่รวม VAT</th><th class="r">ต้นทุน BOM</th><th class="r">Food cost %</th><th class="r">วัตถุดิบ</th><th></th></tr></thead><tbody>
+  if(!S.menus.length)return head+bomImportPanel()+`<div class="empty">ยังไม่มีเมนู${S.isAdmin?"<br>เพิ่มเมนูพร้อม BOM หรือกด “นำเข้า BOM / ต้นทุน จาก Excel” เพื่อให้ P&amp;L คำนวณต้นทุนได้":""}</div>`+(inlineFc()?"":fcPanel());
+  return head+ktPanel()+bomImportPanel()+(inlineFc()?"":fcPanel(true))+`<div class="tbl-wrap"><table class="rt"><thead><tr><th>เมนู / ชุด</th><th class="r">ราคาขาย</th><th class="r">ราคาไม่รวม VAT</th><th class="r">ต้นทุน BOM</th><th class="r">Food cost %</th><th class="r">วัตถุดิบ</th><th></th></tr></thead><tbody>
   ${[...S.menus].sort((a,b)=>a.name.localeCompare(b.name,"th")).map(m=>{const c=menuCost(m),ex=n(m.price)/(1+VAT);return `<tr>
     <td><b>${esc(m.name)}</b></td><td class="r num">${fmt(m.price,2)}</td><td class="r num">${fmt(ex,2)}</td>
     <td class="r num">${c?fmt(c,2):`<span class="flag">ยังไม่ใส่ต้นทุน</span>`}${c&&bomMissing(m)?`<div class="flag" style="font-size:.75rem">ขาดต้นทุน ${bomMissing(m)} รายการ</div>`:""}</td><td class="r num">${c?pct(c,ex):"–"}</td>
@@ -1931,6 +1931,7 @@ async function readBomXlsx(file){
   if(!window.ExcelJS)await loadScript("https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js");
   const wb=new ExcelJS.Workbook();await wb.xlsx.load(await file.arrayBuffer());
   const txt=v=>{if(v==null)return "";if(typeof v==="object"){if(v.richText)return v.richText.map(t=>t.text).join("");if("result" in v)return v.result??"";if(v.text)return v.text;return ""}return v};
+  const kt=readKt(wb,txt);if(kt)return {kt};
   const want={prod:/^(prodcode|รหัสเมนู|รหัสสินค้า|menucode)$/i,menu:/^(itemdesc|เมนู|ชื่อเมนู|menu)$/i,mat:/^(matdesc|วัตถุดิบ|ชื่อวัตถุดิบ|ingredient)$/i,code:/^(matcode|รหัสวัตถุดิบ)$/i,
     qty:/^(materialamount|ปริมาณ|qty)$/i,unit:/^(itemunitname|หน่วย|unit)$/i,cost:/^(unitcost|cost|ต้นทุน\/หน่วย|ต้นทุนต่อหน่วย)$/i,price:/^(price|saleprice|ราคาขาย)$/i};
   for(const ws of wb.worksheets){
@@ -1976,6 +1977,82 @@ function bomImportPanel(){
     ${(()=>{const left=S.menus.filter(m=>!P.some(p=>p.ex&&p.ex.id===m.id));return left.length?`<div class="notice warn" style="margin:0"><b>เมนูในระบบที่ไฟล์นี้ไม่มี BOM (${left.length})</b>: ${left.map(m=>esc(m.name)+(bomMissing(m)||!(m.bom||[]).length?"":" ✓มี BOM เดิม")).join(" · ")}<br><span style="font-size:.85rem">ถ้าชื่อต่างกันแต่เป็นเมนูเดียวกัน เลือกจับคู่ในช่องด้านบน · ที่ไม่มีในไฟล์จะคง BOM เดิมไว้</span></div>`:""})()}
     <p class="muted" style="margin:0;font-size:.85rem">ไฟล์มีแค่ปริมาณ ไม่มีราคา · ต้นทุนต่อหน่วยที่เคยใส่ไว้จะดึงมาใช้ต่อตามรหัสวัตถุดิบ ที่เหลือใส่ได้ในตาราง “ต้นทุนวัตถุดิบ” หลังนำเข้า${noPrice?" · ราคาขายของเมนูใหม่ใส่ได้ที่ปุ่มแก้ไขของแต่ละเมนู":""}</p>
     <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn sec" id="bomImpNo" type="button">ยกเลิก</button><button class="btn" id="bomImpYes" type="button">นำเข้า ${P.length} เมนู</button></div></section>`;
+}
+/* ---- ไฟล์ Menulist + Recipe ของ KT (หลายชีต): ชีตต้นทุนวัตถุดิบ = ราคา · ชีตสูตร + Packaging = BOM ต่อจาน · Menulist = ราคาขาย Dine in
+   ใช้ใส่ต้นทุนให้วัตถุดิบที่อยู่ใน BOM ของระบบ (จับคู่ด้วยรหัส → รหัสคู่ด้านล่าง → ชื่อ) และเลือกได้รายเมนูว่าจะเปลี่ยนไปใช้สูตรในไฟล์ ---- */
+const KT_ALIAS={MPK06102:"CSP01-00008",MPK06103:"CSP01-00009",MPK06132:"PCK00005",MPK06145:"CSP01-00034",PAC08058:"CSP01-00028",PAC08059:"CSP01-00023",PAC08060:"CSP01-00024",PAC08061:"CSP01-00031",PAC08063:"CSP01-00018",PAC08064:"CSP01-00017",PO03196:"=สันคอหมูย่างสูตร"};
+const ktNorm=t=>String(t??"").replace(/\s+/g,"");
+function readKt(wb,txt){
+  const num=v=>{const x=txt(v);return typeof x==="number"&&isFinite(x)?x:x!==""&&isFinite(+x)?+x:NaN},str=v=>String(txt(v)??"").trim();
+  const out={cost:[],recipes:[],pack:{},price:[],note:""};
+  const head=(ws,ok)=>{for(let r=1;r<=Math.min(ws.rowCount,12);r++){const c={};ws.getRow(r).eachCell((cell,i)=>{const t=ktNorm(txt(cell.value));if(t)(c[t]||(c[t]=[])).push(i)});if(ok(c))return {r,c}}return null};
+  for(const ws of wb.worksheets){let h;
+    if(!out.cost.length&&(h=head(ws,c=>c["รหัสKT"]&&c["วัตถุดิบ"]&&c["ต้นทุนต่อหน่วย"]))){const k=h.c["รหัสKT"][0],nm=h.c["วัตถุดิบ"][0],pr=(h.c["ราคาสั่งซื้อ"]||[0])[0],co=h.c["ต้นทุนต่อหน่วย"][0];
+      for(let r=1;r<h.r;r++)ws.getRow(r).eachCell(cell=>{const t=str(cell.value);if(/อ้างอิงราคา/.test(t))out.note=t.replace(/^\**/,"")});
+      for(let r=h.r+1;r<=ws.rowCount;r++){const w=ws.getRow(r),c=num(w.getCell(co).value),name=str(w.getCell(nm).value);if(!name||!(c>0))continue;
+        out.cost.push({codes:[str(w.getCell(k).value)].filter(Boolean),name,price:pr?num(w.getCell(pr).value):NaN,cost:c,unit:str(w.getCell(co+1).value).replace(/^บาท\//,"")})}}
+    else if((h=head(ws,c=>c.ProductCode&&c["Menuitem(Thai)"]&&c.Ingredient&&c.Quantity))){const b=h.c.ProductCode[0],nm=h.c["Menuitem(Thai)"][0],ig=h.c.Ingredient[0],q=h.c.Quantity[h.c.Quantity.length-1];let cur=null;
+      for(let r=h.r+2;r<=ws.rowCount;r++){const w=ws.getRow(r),code=str(w.getCell(b).value),name=str(w.getCell(nm).value),ing=str(w.getCell(ig+1).value),qty=num(w.getCell(q).value);
+        if(code&&(!cur||cur.code!==code)){cur={code,name,bom:[]};out.recipes.push(cur)}else if(!code&&name&&(!cur||cur.name!==name)){cur={code:"",name,bom:[]};out.recipes.push(cur)}
+        if(!cur||!ing||!(qty>0)||/^(Item Name|Inventory)/i.test(ing))continue;const c=num(w.getCell(q+2).value);
+        cur.bom.push({code:str(w.getCell(ig).value),ingredient:ing,qty:+qty.toFixed(6),unit:str(w.getCell(q+1).value).replace("มิลลิลิตร","มล."),unitCost:c>=0?+c.toFixed(6):""})}}
+    else if((h=head(ws,c=>c["ลำดับ"]&&c["หมวด"]&&c["เมนู"]&&c["จำนวน(ชิ้น)"]))){const nm=h.c["เมนู"][0],st=h.c["จำนวน(ชิ้น)"][0],cols=[];
+      for(let c=st;c<st+60;c++){const name=str(ws.getRow(h.r+2).getCell(c).value),co=num(ws.getRow(h.r+3).getCell(c).value);if(name&&co>0&&!/^ถุงหิ้ว|จำนวน/.test(name))cols.push({c,code:str(ws.getRow(h.r+1).getCell(c).value),name,cost:+co.toFixed(6)})}
+      for(let r=h.r+4;r<=ws.rowCount;r++){const w=ws.getRow(r),code=str(w.getCell(nm-1).value);if(!code)continue;
+        out.pack[code]=cols.map(k=>({code:k.code,ingredient:k.name,qty:num(w.getCell(k.c).value),unit:"ชิ้น",unitCost:k.cost})).filter(x=>x.qty>0)}}
+    else if((h=head(ws,c=>c.ProductCode&&Object.keys(c).some(t=>/^FoodDescription1/i.test(t))&&Object.keys(c).some(t=>/^SalePrice/i.test(t))))){const b=h.c.ProductCode[0],nm=h.c[Object.keys(h.c).find(t=>/^FoodDescription1/i.test(t))][0];let pc=0;
+      ws.getRow(h.r+1).eachCell((cell,i)=>{if(!pc&&/^In\.?Vat/i.test(ktNorm(txt(cell.value))))pc=i});
+      if(pc)for(let r=h.r+2;r<=ws.rowCount;r++){const w=ws.getRow(r),name=str(w.getCell(nm).value),pr=num(w.getCell(pc).value);if(name&&pr>0)out.price.push({code:str(w.getCell(b).value),name,price:pr})}}
+  }
+  return out.cost.length&&(out.recipes.length||out.price.length)?out:null;
+}
+function ktMatch(kt,b){
+  const code=String(b.code||"").trim(),al=KT_ALIAS[code.toUpperCase()],f=c=>kt.cost.find(x=>x.codes.some(y=>y.toLowerCase()===c.toLowerCase()));
+  let src=code?f(code):null,how=src?"รหัสตรงกัน":"";
+  if(!src&&al&&(src=al[0]==="="?kt.cost.find(x=>looseName(x.name).startsWith(looseName(al.slice(1)))):f(al)))how="คนละรหัส ชื่อเดียวกัน";
+  if(!src&&(src=kt.cost.find(x=>looseName(x.name)===looseName(b.name))))how="ชื่อตรงกัน";
+  if(!src)return null;
+  const U=t=>ktNorm(t).replace("มิลลิลิตร","มล.").replace(/^มล$/,"มล."),a=U(b.unit),z=U(src.unit),cnt=/^(ใบ|ชิ้น|แผ่น|ดวง|ชุด|เส้น|ไม้|อัน|กล่อง|คู่)$/,r={src,how,cost:src.cost,on:true,fix:null,warn:""};
+  if(a===z||(cnt.test(a)&&cnt.test(z))){if(a!==z&&!/^ชิ้น$/.test(z))r.warn=`ไฟล์คิดต่อ ${z}`}
+  else if((a==="กรัม"&&z==="มล.")||(a==="มล."&&z==="กรัม"))r.warn=`ไฟล์คิดต่อ ${z} ใช้ 1 ${z} = 1 ${a}`;
+  else if(a==="กรัม"&&cnt.test(z)&&src.price>0){const m=String(b.name).replace(/,/g,"").match(/([\d.]+)\s*กรัม\s*\/\s*แพ็ค/);if(m){r.cost=src.price/+m[1];r.warn=`แพ็ค ฿${fmt(src.price,2)} ÷ ${fmt(+m[1])} กรัม`}else{r.on=false;r.warn=`หน่วยไม่ตรง: ไฟล์คิดต่อ ${z}`}}
+  else if(a==="แพ็ค"&&cnt.test(z)){r.fix={qty:1,unit:z};r.warn=`BOM เดิมใช้หน่วยแพ็ค เปลี่ยนเป็น 1 ${z} ต่อที่ ตามไฟล์`}
+  else{r.on=false;r.warn=`หน่วยไม่ตรง: ไฟล์คิดต่อ ${src.unit||"–"}`}
+  r.cost=+r.cost.toFixed(6);return r;
+}
+function planKt(kt){
+  const rows=ingList().map(x=>{const r=ktMatch(kt,x);return r?{x,...r}:{x,src:null,on:false}});
+  const find=(L,m)=>L.find(z=>looseName(z.name)===looseName(m.name));
+  const menus=[...S.menus].sort((a,b)=>String(a.name).localeCompare(String(b.name),"th")).map(m=>{const rc=find(kt.recipes,m),pr=find(kt.price,m);
+    return {m,use:"keep",rec:rc&&rc.bom.length?rc.bom.concat(kt.pack[rc.code]||[]):null,price:pr?pr.price:0}});
+  return {rows,menus,note:kt.note,price:false};
+}
+function ktApply(K,x,use){
+  const map=new Map(K.rows.filter(r=>r.on&&r.src).map(r=>[r.x.k,r]));
+  const bom=(use||x.use)==="file"&&x.rec?x.rec.map(b=>({...b})):(x.m.bom||[]).map(b=>{const r=map.get(ingKey(b));return r?{...b,...(r.fix||{}),unitCost:r.cost}:b});
+  return {bom,price:K.price&&!n(x.m.price)&&x.price?x.price:x.m.price};
+}
+function ktPanel(){
+  const K=S.ktImp;if(!K||!S.isAdmin)return "";
+  const hit=K.rows.filter(r=>r.src&&r.on).length,miss=K.rows.filter(r=>!r.src),chk=K.rows.filter(r=>r.src&&(r.warn||!/^รหัส/.test(r.how))),np=K.menus.filter(x=>!n(x.m.price)&&x.price).length;
+  const line=r=>{const i=K.rows.indexOf(r),old=r.x.cost;return `<tr><td><label style="display:flex;flex-direction:row;gap:10px;align-items:flex-start;font-weight:400;color:var(--ink)"><input type="checkbox" data-kton="${i}" ${r.on?"checked":""} style="width:20px!important;min-width:20px;height:20px!important;min-height:0;margin:2px 0 0;padding:0;flex:none"><span><b>${esc(r.x.name)}</b><span class="muted" style="display:block;font-size:.78rem">${esc(r.x.code||"–")} · ${esc(r.how)}${r.src.codes[0]!==r.x.code?` (${esc([r.src.codes[0],r.src.name].filter(Boolean).join(" "))})`:""}</span>${r.warn?`<span class="flag" style="display:block;font-size:.78rem">${esc(r.warn)}</span>`:""}</span></label></td>
+    <td class="r num">${hasCost(old)?fmt(old,4):"–"}</td><td class="r num"><b>${fmt(r.cost,4)}</b> <span class="muted">/ ${esc(r.fix?r.fix.unit:r.x.unit||"–")}</span></td></tr>`};
+  const tbl=L=>`<div class="tbl-wrap"><table class="rt"><thead><tr><th>วัตถุดิบ</th><th class="r">เดิม</th><th class="r">ใหม่ (฿)</th></tr></thead><tbody>${L.map(line).join("")}</tbody></table></div>`;
+  const exact=K.rows.filter(r=>r.src&&!chk.includes(r));
+  return `<section class="panel" id="ktBox" style="display:flex;flex-direction:column;gap:12px;border:2px solid var(--brand)">
+    <div><h2 style="margin:0">ตรวจต้นทุนก่อนบันทึก</h2><div class="muted" style="font-size:.85rem;overflow-wrap:anywhere">${esc(S.bomImpName||"")}${K.note?" · "+esc(K.note):""}</div></div>
+    <div class="row" style="gap:8px"><span class="pill ok">ใส่ต้นทุนได้ ${hit} จาก ${K.rows.length} รายการ</span>${miss.length?`<span class="pill cx">ไม่มีในไฟล์ ${miss.length}</span>`:""}</div>
+    ${miss.length?`<div class="notice warn" style="margin:0"><b>ไม่มีราคาในไฟล์</b>: ${miss.map(r=>esc(r.x.name)).join(" · ")}<br><span style="font-size:.85rem">ใส่เองได้ในตาราง “ต้นทุนวัตถุดิบ” ด้านล่าง</span></div>`:""}
+    ${chk.length?`<div><b>ดูก่อน ${chk.length} รายการ</b> <span class="muted" style="font-size:.85rem">คนละรหัสหรือคนละหน่วย ไม่ต้องการใช้ให้เอาติ๊กออก</span></div>${tbl(chk)}`:""}
+    ${exact.length?`<details><summary style="cursor:pointer"><b>รหัสและหน่วยตรงกัน ${exact.length} รายการ</b></summary><div style="margin-top:8px">${tbl(exact)}</div></details>`:""}
+    <div><b>ต้นทุนแต่ละเมนู</b> <span class="muted" style="font-size:.85rem">BOM บูธเดิมคงไว้ · เลือก “สูตรในไฟล์” เฉพาะเมนูที่ต้องการเปลี่ยนปริมาณ (สูตร Dine in + บรรจุภัณฑ์ ไม่รวมถุงหิ้ว)</span></div>
+    <div class="tbl-wrap"><table class="rt"><thead><tr><th>เมนู</th><th class="r">ตอนนี้</th><th>ใช้ BOM</th><th class="r">ต้นทุนใหม่</th></tr></thead><tbody>
+    ${K.menus.map((x,i)=>{const a=menuCost(ktApply(K,x,"keep")),f=x.rec?menuCost({bom:x.rec}):0,cur=ktApply(K,x),left=bomMissing(cur);return `<tr><td><b>${esc(x.m.name)}</b></td><td class="r num">${menuCost(x.m)?fmt(menuCost(x.m),2):"–"}</td>
+      <td>${x.rec?`<select data-ktmenu="${i}" aria-label="BOM ของ ${esc(x.m.name)}" style="width:100%;min-width:180px"><option value="keep" ${x.use==="keep"?"selected":""}>BOM บูธเดิม · ฿${fmt(a,2)}</option><option value="file" ${x.use==="file"?"selected":""}>สูตรในไฟล์ · ฿${fmt(f,2)}</option></select>`:`<span class="muted" style="font-size:.85rem">BOM บูธเดิม (ไม่มีสูตรในไฟล์)</span>`}</td>
+      <td class="r num"><b>${fmt(menuCost(cur),2)}</b>${left?`<div class="flag" style="font-size:.75rem">ขาดต้นทุน ${left} รายการ</div>`:""}</td></tr>`}).join("")}
+    </tbody></table></div>
+    ${np?`<label style="display:flex;flex-direction:row;gap:10px;align-items:flex-start;font-weight:400;color:var(--ink)"><input type="checkbox" id="ktPrice" ${K.price?"checked":""} style="width:20px!important;min-width:20px;height:20px!important;min-height:0;margin:2px 0 0;padding:0;flex:none"><span>ใส่ราคาขาย Dine in (รวม VAT) ให้ ${np} เมนูที่ยังไม่มีราคา<span class="muted" style="display:block;font-size:.8rem">ใช้เมื่อบูธขายราคาเดียวกับหน้าร้าน · ราคาที่ใส่ไว้แล้วไม่เปลี่ยน</span></span></label>`:""}
+    <div class="row" style="justify-content:flex-end;gap:8px;position:sticky;bottom:0;background:#fff;padding:10px 0;z-index:2"><button class="btn sec" id="ktNo" type="button">ยกเลิก</button><button class="btn" id="ktYes" type="button">บันทึกต้นทุน</button></div></section>`;
 }
 function ingCostPanel(){
   const L=ingList();if(!L.length)return "";
@@ -2277,8 +2354,20 @@ function bind(){
     on("[data-editmenu]","click",ev=>{S.draft=null;S.editMenu=ev.currentTarget.dataset.editmenu;render()});
     if($("#bomImpBtn"))$("#bomImpBtn").onclick=()=>$("#bomImpFile").click();
     if($("#bomImpFile"))$("#bomImpFile").onchange=async ev=>{const f=ev.target.files[0];ev.target.value="";if(!f)return;
-      try{toast("กำลังอ่านไฟล์…");const rows=await readBomXlsx(f);S.bomImp=planBomImport(rows);S.bomImpName=f.name;render();scrollTo({top:0,behavior:"smooth"})}
+      try{toast("กำลังอ่านไฟล์…");const rows=await readBomXlsx(f);S.bomImpName=f.name;if(rows.kt){if(!S.menus.length){toast("ยังไม่มีเมนูในระบบ นำเข้าไฟล์ BOM ก่อน แล้วค่อยนำเข้าไฟล์ต้นทุน");return}S.bomImp=null;S.ktImp=planKt(rows.kt)}else{S.ktImp=null;S.bomImp=planBomImport(rows)}render();scrollTo({top:0,behavior:"smooth"})}
       catch(e){toast(e?.message&&/อ่านไฟล์/.test(e.message)?e.message:"อ่านไฟล์ไม่ได้ ต้องเป็น .xlsx")}};
+    if($("#ktNo"))$("#ktNo").onclick=()=>{S.ktImp=null;render()};
+    on("[data-kton]","change",ev=>{S.ktImp.rows[+ev.currentTarget.dataset.kton].on=ev.currentTarget.checked;render()});
+    on("[data-ktmenu]","change",ev=>{S.ktImp.menus[+ev.currentTarget.dataset.ktmenu].use=ev.currentTarget.value;render()});
+    if($("#ktPrice"))$("#ktPrice").onchange=ev=>{S.ktImp.price=ev.currentTarget.checked;render()};
+    if($("#ktYes"))$("#ktYes").onclick=async ev=>{const btn=ev.currentTarget,K=S.ktImp;if(!K)return;
+      const todo=K.menus.map(x=>{const body=ktApply(K,x);return JSON.stringify(body.bom)!==JSON.stringify(x.m.bom||[])||body.price!==x.m.price?{x,body}:null}).filter(Boolean);
+      if(!todo.length){toast("ไม่มีอะไรเปลี่ยน");return}
+      btn.disabled=true;$("#ktNo").disabled=true;let ok=0;
+      for(const t of todo){btn.textContent=`กำลังบันทึก ${ok+1}/${todo.length}…`;const {id,...keep}=t.x.m;
+        if(!await write(()=>S.db.doc(base+"/menus/"+id).set({...keep,bom:t.body.bom,price:t.body.price,updatedAt:new Date().toISOString()})))break;
+        t.x.m.bom=t.body.bom;t.x.m.price=t.body.price;ok++}
+      if(ok===todo.length){S.ktImp=null;S.ingEdit={};S.ingOpen=undefined;toast(`อัปเดตต้นทุนแล้ว ${ok} เมนู`)}else toast(`บันทึกได้ ${ok}/${todo.length} เมนู กดบันทึกอีกครั้งเพื่อทำต่อ`);render()};
     if($("#bomImpNo"))$("#bomImpNo").onclick=()=>{S.bomImp=null;render()};
     on("[data-impmap]","change",ev=>{const p=S.bomImp[+ev.currentTarget.dataset.impmap],id=ev.currentTarget.value;p.ex=id?S.menus.find(m=>m.id===id)||null:null;
       if(!hasCost(p.row.price))p.price=p.ex?n(p.ex.price):0;render()});
