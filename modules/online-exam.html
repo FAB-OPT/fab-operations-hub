@@ -6680,7 +6680,7 @@ function fmtDT(iso){ if(!iso) return '—'; var d=new Date(iso); if(isNaN(d)) re
    คือ "เฉพาะที่กรองอยู่ตอนนี้ ผลเป็นยังไง" */
 function _oeResChips(list){
   var host = $('resChips'); if(!host) return;
-  var all = RESULTS.filter(brandMatch).length;
+  var all = RESULTS.filter(_oeBrandOk).length;
   if(!list.length || list.length === all){ host.innerHTML = ''; return; }
   var gr = list.filter(function(r){ return !_oeRNoCrit(r); });
   var pass = gr.filter(isPass).length;
@@ -7535,7 +7535,8 @@ function oeQStatOpen(){
 }
 function oeQStatAgg(){
   var map = {}, list = [];
-  (ALL_RESULTS || []).forEach(function(r){
+  /* แยกตามแบรนด์ที่เลือก + ขอบเขตสาขาของผู้ดู เหมือนแท็บผลสอบ */
+  (RESULTS || []).filter(_oeBrandOk).forEach(function(r){
     var ans = _oeResAnswers(r); if(!ans) return;
     var ex = r.examTitle || '';
     ans.forEach(function(a){
@@ -7568,6 +7569,7 @@ function oeQStatRender(){
   var all = oeQStatAgg(), see = _oeSeeKey();
   var exams = {}; all.forEach(function(o){ exams[o.exam] = 1; });
   var F = _oeQS, qtxt = F.q.trim().toLowerCase();
+  if(F.exam && !exams[F.exam]) F.exam = '';
   var list = all.filter(function(o){
     if(F.exam && o.exam !== F.exam) return false;
     if(o.n < F.min) return false;
@@ -8087,11 +8089,11 @@ function renderResults(){
   var list = filteredResults();
   var body = $('resultsBody'), cards = $('resCards');
   var cnt = $('cntResults');
-  if(cnt) cnt.textContent = RESULTS.filter(brandMatch).length;
+  if(cnt) cnt.textContent = RESULTS.filter(_oeBrandOk).length;
   _oeResChips(list);
   if(!list.length){
     /* แยกให้ชัดว่า "ยังไม่มีใครสอบ" กับ "มีผลแต่ตัวกรองซ่อนไว้" — คนละทางแก้ */
-    var filtered = RESULTS.filter(brandMatch).length > 0;
+    var filtered = RESULTS.filter(_oeBrandOk).length > 0;
     var empty = filtered
       ? _oeEmpty('🔍', 'ไม่มีผลสอบตรงกับตัวกรอง',
           'ลองล้างคำค้นหา หรือเปลี่ยนชุดข้อสอบ/สาขา/ผลที่เลือกไว้ด้านบน',
@@ -10887,7 +10889,7 @@ function _oeBrandOk(x){
 }
 function _oeAnomScan(){
   /* แท็บนี้ต้องแยกตามแบรนด์ที่เลือกเหมือนแท็บอื่น */
-  var out = [], res = (ALL_RESULTS || []).filter(function(r){ return r && !r.deleted && _oeBrandOk(r); }),
+  var out = [], res = (RESULTS || []).filter(function(r){ return r && !r.deleted && _oeBrandOk(r); }),
       reqs = (EXAM_REQS || []).filter(_oeBrandOk);
   var byEx = {};
   res.forEach(function(r){ (byEx[r.examId] = byEx[r.examId] || []).push(r); });
