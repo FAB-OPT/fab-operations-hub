@@ -745,6 +745,8 @@ button.ri:hover{background:var(--bg3)}
      ของเดิมยืดทุกปุ่มบนบรรทัดเดียว ปุ่มลบจึงล้นขอบจอขวาบนมือถือ */
   .xr-act{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) 40px 40px;gap:6px}
   .xr-act .btn{min-width:0;padding-left:6px;padding-right:6px;justify-content:center}
+  /* ปุ่มคิดคะแนนใหม่ (แอดมิน) ใช้นาน ๆ ครั้ง: ลงแถวล่างเต็มความกว้าง ไม่เบียดช่องไอคอนจนล้นและดันปุ่มลบตกแถว */
+  .xr-act .xr-regrade{grid-column:1/-1;order:9}
 }
 /* จอมือถือแคบ: ไอคอนเล็กในปุ่มที่มีตัวหนังสือไม่พอที่ ตัดไอคอนออก ให้คำว่า แก้ไข/ทดลอง/ส่งออก อ่านได้ครบ */
 @media(max-width:420px){
@@ -1645,7 +1647,10 @@ button.rq-done-it:hover{background:var(--bg3)}
   color:var(--text3);margin-bottom:10px}
 .q-index b{font-size:21px;font-weight:800;color:var(--gold);letter-spacing:-.025em;
   font-variant-numeric:tabular-nums;line-height:1}
-.q-index .q-cat{margin-left:6px;align-self:center;font-size:12px;font-weight:700;color:var(--text2);background:var(--bg3);border:1px solid var(--border);padding:2px 10px;border-radius:999px}
+/* ป้ายหมวดของข้อ: บรรทัดเดียวเสมอ (.q-cat ของช่องหมวดในตัวแก้ไขล็อกกว้าง 150px ไว้ ต้องปลดตรงนี้) · ยาวเกินจอค่อยตัดด้วย … */
+.q-index{min-width:0}
+.q-index .q-cat{flex:0 1 auto;min-width:0;max-width:100%;margin-left:8px;align-self:center;font-size:12.5px;font-weight:700;line-height:1.5;color:var(--text2);background:var(--bg3);border:1px solid var(--border);padding:3px 12px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.q-index .q-cat em{font-style:normal;font-weight:600;color:var(--text3);margin-right:4px}
 .q-index i{font-style:normal;font-variant-numeric:tabular-nums;color:var(--text3)}
 .q-text{font-size:25px;line-height:1.45;font-weight:800;user-select:none;letter-spacing:-.02em}
 .choices{display:flex;flex-direction:column;gap:10px}
@@ -5009,7 +5014,7 @@ function _oeExamRow(ex){
       '<button class="btn btn-soft btn-sm" data-oe-action="exam-create" onclick="openExamEditor(\'' + ex.id + '\')"><svg viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4z"/></svg> แก้ไข</button>' +
       '<button class="btn btn-soft btn-sm" data-oe-action="exam-create" onclick="previewExam(\'' + ex.id + '\')"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> ทดลอง</button>' +
       '<button class="btn btn-soft btn-sm btn-icon" onclick="oePick(\'exam\',\'' + ex.id + '\')" title="เปิด/ส่งลิงก์เข้าทำข้อสอบ"><svg viewBox=\"0 0 24 24\"><path d=\"M10 13a5 5 0 007.5.5l3-3a5 5 0 00-7-7l-1.7 1.7\"/><path d=\"M14 11a5 5 0 00-7.5-.5l-3 3a5 5 0 007 7l1.7-1.7\"/></svg></button>' +
-      (_oeCanEditAns() ? '<button class="btn btn-soft btn-sm" onclick="oeRegradeExam(\'' + ex.id + '\')" title="เฉลยในชุดถูกแก้หลังมีคนสอบแล้ว: คิดคะแนนผลสอบเก่าใหม่ตามเฉลยปัจจุบัน">🔁 คิดคะแนนใหม่</button>' : '') +
+      (_oeCanEditAns() ? '<button class="btn btn-soft btn-sm xr-regrade" onclick="oeRegradeExam(\'' + ex.id + '\')" title="เฉลยในชุดถูกแก้หลังมีคนสอบแล้ว: คิดคะแนนผลสอบเก่าใหม่ตามเฉลยปัจจุบัน">🔁 คิดคะแนนใหม่</button>' : '') +
       '<button class="btn btn-danger btn-sm btn-icon" data-oe-action="exam-delete" onclick="deleteExam(\'' + ex.id + '\')" title="ลบชุดข้อสอบ"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"/></svg></button>' +
     '</div></article>';
 }
@@ -8830,7 +8835,7 @@ function renderQuestion(){
   var q=R.questions[R.current], total=R.questions.length;
   /* ข้อที่ตั้งหมวดไว้ — บอกผู้สอบว่าข้อนี้อยู่หมวดอะไร (ไม่ใช่เฉลย) */
   var _qc = String(q.cat || '').trim();
-  $('qIndex').innerHTML='ข้อ <b>'+(R.current+1)+'</b><i>/ '+total+'</i>' + (_qc ? '<span class="q-cat">หมวด ' + esc(_qc) + '</span>' : '');
+  $('qIndex').innerHTML='ข้อ <b>'+(R.current+1)+'</b><i>/ '+total+'</i>' + (_qc ? '<span class="q-cat" title="' + _oeAttr(_qc) + '"><em>หมวด</em>' + esc(_qc) + '</span>' : '');
   $('qText').textContent=q.q;
   var keys=['A','B','C','D','E','F','G','H'];
   var sel=R.answers[R.current];
@@ -11230,7 +11235,12 @@ function _oeBranchTidy(list){
     if(!x.name || seen[x.name]) return false;
     seen[x.name] = 1;
     return true;
-  }).sort(function(a, b){ return a.name.localeCompare(b.name, 'th'); });
+  }).sort(function(a, b){
+    /* เรียงตามรหัสสาขา (8001 → 8002 → 8003) · สาขาที่ไม่มีรหัส (เจ๊แดง) เรียงตามชื่อ ต่อท้าย */
+    if(a.code && b.code) return String(a.code).localeCompare(String(b.code), 'en', { numeric: true });
+    if(a.code || b.code) return a.code ? -1 : 1;
+    return a.name.localeCompare(b.name, 'th');
+  });
 }
 
 /* ── ดรอปดาวน์เลือกสาขาในตัวแก้ไขชุดข้อสอบ ── */
