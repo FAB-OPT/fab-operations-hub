@@ -1176,6 +1176,10 @@ select.txt{appearance:none;-webkit-appearance:none;
 .pp-sum{font-size:11px;color:var(--text3);line-height:1.4}
 .pp-allq{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 4px;font-size:12.5px;font-weight:700;color:var(--text2);cursor:pointer}
 .pp-card .num-fld.pp-hide{display:none}
+.part-pass.no-all .pp-card[data-t="all"]{display:none}
+.part-pass.no-all .pp-cards{grid-template-columns:repeat(2,1fr)}
+@media(max-width:720px){ .part-pass.no-all .pp-cards{grid-template-columns:1fr} }
+.pp-noall{margin-bottom:6px}
 .pp-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;font-size:12.5px;font-weight:700;color:var(--text2)}
 @media(max-width:720px){ .pp-cards{grid-template-columns:1fr} }
 .rd-part.info i{background:var(--bg3);color:var(--text2)}
@@ -2522,6 +2526,7 @@ label.fld>span>b{font-weight:800}
           <div class="switch-row part-row"><div><div class="sw-t">แบ่งส่วน บริการ / ครัว</div><div class="sw-d">ผู้สอบเลือก รวมทั้งหมด / บริการ / ครัว · แต่ละทางตั้งเวลา จำนวนข้อ และเกณฑ์ผ่านของตัวเอง · รวมทั้งหมดตัดสินจากคะแนนรวม</div></div><label class="sw"><input type="checkbox" id="edPartMode" onchange="oePartModeToggle()"><span class="track"></span></label></div>
 <!-- ตั้งแยกการ์ดละทาง ตามที่ผู้สอบเลือก: รวมทั้งหมด → บริการ → ครัว -->
           <div class="part-pass" id="edPartPass" hidden>
+            <label class="pp-allq pp-noall"><input type="checkbox" id="edNoAll" style="width:18px!important;height:18px;flex:none;margin:0;accent-color:var(--gold)"> ไม่มี "รวมทั้งหมด" · ผู้สอบเลือกได้แค่ <b>บริการ</b> หรือ <b>ครัว</b> (ทั้งตอนขอสอบและตอนเริ่มสอบ)</label>
             <div class="pp-bar so-hide"><span>เกณฑ์ผ่านนับเป็น</span><div class="p-seg" role="group" aria-label="เกณฑ์ผ่านของแต่ละส่วนนับเป็น"><button type="button" class="on" data-ppby="" aria-pressed="true">%</button><button type="button" data-ppby="n" aria-pressed="false">จำนวนข้อ</button></div></div>
             <div class="pp-note">ติ๊ก "ใช้ทุกข้อ" = ไม่สุ่ม ผู้สอบได้ทุกข้อในคลังของทางนั้น · คลังบริการ/ครัว รวมข้อ "ใช้ร่วม" ด้วย · รวมทั้งหมดตัดสินจากคะแนนรวม</div>
             <div class="pp-cards">
@@ -3810,7 +3815,9 @@ function _oeExamOf(r){
    ชุดที่ไม่ได้เปิดแบ่งส่วน ทำงานเหมือนเดิมทุกอย่าง */
 var OE_PARTS   = [ { key:'service', label:'บริการ' }, { key:'kitchen', label:'ครัว' } ];
 var OE_TRACKS  = { all:'รวมทั้งหมด', service:'บริการ', kitchen:'ครัว' };
-var OE_TRACK_ORDER = ['all', 'service', 'kitchen'];   // ลำดับที่แสดงทุกที่: รวมทั้งหมด → บริการ → ครัว
+var OE_TRACK_ORDER = ['all', 'service', 'kitchen'];
+/* ทางที่ชุดนี้เปิดให้เลือก — ชุดที่ตั้ง "ไม่มีรวมทั้งหมด" (noAllTrack) เหลือแค่บริการ / ครัว */
+function oeTracks(ex){ return (ex && ex.noAllTrack && oePartMode(ex)) ? OE_TRACK_ORDER.filter(function(t){ return t !== 'all'; }) : OE_TRACK_ORDER.slice(); }   // ลำดับที่แสดงทุกที่: รวมทั้งหมด → บริการ → ครัว
 var OE_PART_TH = { common:'ใช้ร่วม', service:'บริการ', kitchen:'ครัว' };
 function oePartMode(ex){ return !!(ex && ex.partMode); }
 /* ── เกณฑ์ผ่านตามตำแหน่ง ──
@@ -4067,6 +4074,10 @@ function oePassLabel(ex){
   }
   if(oePassN(ex) != null) return 'ถูก ' + oePassN(ex) + ' ข้อ';
   if(!oePartMode(ex)) return (ex && ex.passingScorePercent != null ? ex.passingScorePercent : OE_PASS_PCT) + '%';
+  if(!oeTracks(ex).includes('all')){
+    var sv0 = oePartMarkTxt(ex, 'service'), ki0 = oePartMarkTxt(ex, 'kitchen');
+    return sv0 === ki0 ? sv0 : 'บริการ ' + sv0 + ' · ครัว ' + ki0;
+  }
   return oePartMarkTxt(ex, 'all');
 }
 /* เกณฑ์ของแต่ละส่วน จะพูดถึงก็ต่อเมื่อไม่เท่ากับเกณฑ์รวม — เท่ากันหมดไม่ต้องบอกซ้ำ */
@@ -4076,6 +4087,7 @@ function oePassDetail(ex){
   if(oePosMode(ex)) return oePosList(ex).filter(function(x){ return !oeCatGate(ex, x.name); }).map(function(x){ return x.name + ' ' + x.pass + '%'; }).join(' · ');
   if(!oePartMode(ex)) return '';
   var a = oePartMarkTxt(ex, 'all'), sv = oePartMarkTxt(ex, 'service'), ki = oePartMarkTxt(ex, 'kitchen');
+  if(!oeTracks(ex).includes('all')) return 'สอบแยกบริการ / ครัว (ไม่มีรวมทั้งหมด)';
   if(sv === a && ki === a) return '';
   return 'เกณฑ์ผ่าน บริการ ' + sv + ' · ครัว ' + ki;
 }
@@ -5075,7 +5087,7 @@ function edSummaryPaint(){
     var pm = _oeEdPartMode(), cm = _oeEdCatMode(), pos = !!($('edPosMode') && $('edPosMode').checked);
     var fx = { questions: draftQuestions, passingScorePercent: num('edPass', 70), timeLimitMinutes: num('edTime', 20),
       passBy: _oePassBy, passCount: num('edPass', 0),
-      drawCount: num('edDraw', 0), catMode: cm, partMode: pm,
+      drawCount: num('edDraw', 0), catMode: cm, partMode: pm, noAllTrack: !!(pm && $('edNoAll') && $('edNoAll').checked),
       posPass: pos ? _oePosRead() : [],
       drawAll: +_oeDrawIn('edDrawAll') || 0, drawService: +_oeDrawIn('edDrawSrv') || 0, drawKitchen: +_oeDrawIn('edDrawKit') || 0,
       passAll: num('edPassAll', 70), passService: num('edPassSrv', 70), passKitchen: num('edPassKit', 70),
@@ -5090,10 +5102,11 @@ function edSummaryPaint(){
     var q, t, p, sub = '';
     var range = function(a){ var lo = Math.min.apply(null, a), hi = Math.max.apply(null, a); return lo === hi ? String(lo) : lo + '–' + hi; };
     if(pm){
-      q = range(OE_TRACK_ORDER.map(function(k){ return oeTrackCount(fx, k); }));
-      t = range(OE_TRACK_ORDER.map(function(k){ return oeTrackTime(fx, k); }));
-      p = _oePartBy === 'n' ? 'ถูก ' + range(OE_TRACK_ORDER.map(function(k){ return oePartPassN(fx, k) || 0; })) + ' ข้อ'
-        : range(OE_TRACK_ORDER.map(function(k){ return oePartPass(fx, k); })) + '%';
+      var TK = oeTracks(fx);
+      q = range(TK.map(function(k){ return oeTrackCount(fx, k); }));
+      t = range(TK.map(function(k){ return oeTrackTime(fx, k); }));
+      p = _oePartBy === 'n' ? 'ถูก ' + range(TK.map(function(k){ return oePartPassN(fx, k) || 0; })) + ' ข้อ'
+        : range(TK.map(function(k){ return oePartPass(fx, k); })) + '%';
       sub = 'ตามส่วนที่ผู้สอบเลือก';
     } else {
       q = oeCountLabel(fx); t = String(fx.timeLimitMinutes); p = oePassLabel(fx);
@@ -5168,6 +5181,8 @@ function _oePartByPaint(){
     var i = $('edPass' + x[1]); if(i){ i.min = _oePartBy === 'n' ? '1' : '0'; i.max = _oePartBy === 'n' ? '999' : '100'; }
   });
 }
+function _oeNoAllPaint(){ var c = $('edNoAll'), b = $('edPartPass'); if(b) b.classList.toggle('no-all', !!(c && c.checked)); }
+document.addEventListener('change', function(e){ if(e.target && e.target.id === 'edNoAll'){ _oeNoAllPaint(); try{ edSummaryPaint(); }catch(_){} } });
 function _oePartFx(){ return { questions: draftQuestions, drawAll: _oeDrawIn('edDrawAll'), drawService: _oeDrawIn('edDrawSrv'), drawKitchen: _oeDrawIn('edDrawKit') }; }
 document.addEventListener('change', function(e){
   var c = e.target && e.target.getAttribute && e.target.getAttribute('data-allq'); if(!c) return;
@@ -5283,6 +5298,8 @@ function openExamEditor(id){
   $('edDrawSrv').value = ex ? oeTrackDraw(ex, 'service') : 0;
   $('edDrawKit').value = ex ? oeTrackDraw(ex, 'kitchen') : 0;
   OE_PPF.forEach(function(x){ var c = $('edAllQ' + x[1]); if(c) c.checked = !(parseInt($('edDraw' + x[1]).value, 10) > 0); });
+  if($('edNoAll')) $('edNoAll').checked = !!(ex && ex.noAllTrack);
+  _oeNoAllPaint();
   _oeAllQPaint();
   _oePartModePaint();
   $('edStart').value = ex ? (ex.startDate||'') : '';
@@ -6348,6 +6365,7 @@ function collectExamFromForm(){
     drawService: Math.max(0, parseInt(_oeDrawIn('edDrawSrv'))||0),
     drawKitchen: Math.max(0, parseInt(_oeDrawIn('edDrawKit'))||0),
     partPassBy:  _oePartBy === 'n' ? 'n' : '',
+    noAllTrack:  !!(pm && $('edNoAll') && $('edNoAll').checked),
     questions: qs,
     updatedAt: new Date().toISOString()
   };
@@ -6355,6 +6373,7 @@ function collectExamFromForm(){
   /* แบ่งส่วน + เกณฑ์เป็นจำนวนข้อ: ต้องไม่เกินจำนวนข้อของทางนั้น · เก็บ % ที่เท่ากันไว้คู่กัน */
   [['all', 'edPassAll', 'passAll', 'passCountAll', 'รวมทั้งหมด'], ['service', 'edPassSrv', 'passService', 'passCountService', 'บริการ'], ['kitchen', 'edPassKit', 'passKitchen', 'passCountKitchen', 'ครัว']].forEach(function(x){
     if(!_out || _out.partPassBy !== 'n'){ if(_out) _out[x[3]] = 0; return; }
+    if(x[0] === 'all' && _out.noAllTrack){ _out[x[3]] = Math.max(1, parseInt($(x[1]).value, 10) || 1); return; }   /* ไม่มีทางรวม: ไม่ต้องตรวจ */
     var n = Math.max(1, parseInt($(x[1]).value, 10) || 1), T = oeTrackCount(_out, x[0]);
     if(_out.partMode && T && n > T){ toast('เกณฑ์ผ่าน' + x[4] + ' ' + n + ' ข้อ มากกว่าจำนวนข้อที่สอบ (' + T + ' ข้อ)','err'); _out = null; return; }
     _out[x[3]] = n; if(T) _out[x[2]] = Math.min(100, Math.round(n / T * 100));
@@ -8246,7 +8265,7 @@ function openExamRunner(exam, isPreview, ticket){
   if(oePartMode(CFG)){
     /* ชุดที่แบ่งส่วน: เวลากับจำนวนข้อขึ้นกับส่วนที่เลือก — ตัวเลขจริงอยู่ในปุ่มเลือกส่วนด้านล่าง */
     rules.push([_ic.clock,'เวลาทำข้อสอบ<b>ขึ้นกับส่วนที่เลือก</b> (ดูที่ปุ่มด้านล่าง) เมื่อหมดเวลาระบบจะส่งอัตโนมัติ',false]);
-    if(OE_TRACK_ORDER.some(function(t){ return oeTrackCount(CFG, t) < oeTrackPool(CFG, t); }))
+    if(oeTracks(CFG).some(function(t){ return oeTrackCount(CFG, t) < oeTrackPool(CFG, t); }))
       rules.push([_ic.draw,'ข้อสอบ<b>สุ่มจากคลังของทางที่เลือก</b> — แต่ละคนได้คำถามไม่เหมือนกัน',false]);
   } else
   rules.push([_ic.clock,'มีเวลาทำข้อสอบ <b>'+CFG.timeLimitMinutes+' นาที</b> เมื่อหมดเวลาระบบจะส่งอัตโนมัติ',false]);
@@ -8333,7 +8352,10 @@ function _oeTrackPaint(){
   var cnt = function(t){ return oeTrackCount(ex, t); };
   /* มาจากคำขอสิทธิ์ที่ระบุส่วนไว้ = ล็อก เลือกทางอื่นไม่ได้ */
   var lock = !!R.trackLocked && !!R.track;
-  $('exTrackOpts').innerHTML = OE_TRACK_ORDER.map(function(t){
+  var TK = oeTracks(ex);
+  if(lock && R.track && TK.indexOf(R.track) < 0) TK = [R.track].concat(TK);   /* คำขอที่อนุมัติไว้ก่อนปิดทางรวม ยังสอบได้ */
+  if(!lock && R.track && TK.indexOf(R.track) < 0) R.track = '';
+  $('exTrackOpts').innerHTML = TK.map(function(t){
     var n = cnt(t);
     var crit = oeNoCrit(ex) ? 'ไม่มีเกณฑ์ผ่าน' : 'เกณฑ์ผ่าน ' + oePartMarkTxt(ex, t);
     return '<button type="button" class="tp-o' + (R.track === t ? ' on' : '') + '"' +
@@ -11404,7 +11426,8 @@ function _oeReqTrackPaint(){
   var ex = _reqExam;
   if(!oePartMode(ex)){ fld.hidden = true; return; }
   fld.hidden = false;
-  box.innerHTML = OE_TRACK_ORDER.map(function(t){
+  if(_reqTrack && oeTracks(ex).indexOf(_reqTrack) < 0) _reqTrack = '';
+  box.innerHTML = oeTracks(ex).map(function(t){
     var n = oeTrackCount(ex, t);
     return '<button type="button" class="tp-o' + (_reqTrack === t ? ' on' : '') + '"' + (n ? '' : ' disabled') +
       ' onclick="oeReqPickTrack(\'' + t + '\')"><b>' + OE_TRACKS[t] + '</b><span>' + n + ' ข้อ · ' +
@@ -11432,7 +11455,8 @@ function submitExamRequest(){
     return;
   }
   if(!_reqExam) return;
-  if(oePartMode(_reqExam) && !_reqTrack){ $('reqFormMsg').textContent = 'กรุณาเลือกส่วนที่จะสอบ — บริการ / ครัว / ทั้งหมด'; return; }
+  if(oePartMode(_reqExam) && !_reqTrack){ $('reqFormMsg').textContent = 'กรุณาเลือกส่วนที่จะสอบ — ' + oeTracks(_reqExam).map(function(t){ return OE_TRACKS[t]; }).join(' / '); return; }
+  if(oePartMode(_reqExam) && oeTracks(_reqExam).indexOf(_reqTrack) < 0){ $('reqFormMsg').textContent = 'ชุดนี้ไม่มีส่วนรวมทั้งหมด — เลือกบริการหรือครัว'; return; }
   var _who = getHubSession() || {};
   var req = {
     examId: _reqExam.id, examTitle: _reqExam.title, brand: _reqExam.brand || '',
