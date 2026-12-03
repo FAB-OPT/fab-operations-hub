@@ -3674,9 +3674,31 @@ function _oeApplyBrandsFromHub(res){
   BRANDS.forEach(function(b){ _oeLogoTrim(b.logo); _oeLogoTrim(oeBrandLogoFile(b)); });
   return BRANDS.map(function(b){ return b.key; }).join('|') !== before;
 }
+/* config ของฮับ (ทะเบียนสาขา · แบรนด์ · สิทธิ์): อ่านจาก Supabase ตาราง hub_config ที่เดียวกับฮับก่อน
+   Google Sheets ไม่ได้อัปเดตตามฮับแล้ว (ไม่มีสาขา/แบรนด์ที่เพิ่มทีหลัง เช่น 8003) — ถ้าอ่านชีตก่อน
+   จะเขียนทะเบียนเก่าทับของฮับในเครื่อง สาขาใหม่เลยหายจากช่องเลือกสาขา · ต่อ Supabase ไม่ได้ค่อยใช้ชีต */
+var OE_HUB = { url: 'https://pzspcjqlxoqnbtvlfjsy.supabase.co', key: 'sb_publishable_n1w7k8mdxGbtaHKZ4xnNWA_wxUHhEtP', _c: null,
+  client: function(){ if(this._c) return this._c; if(!window.supabase || !window.supabase.createClient) return null; this._c = window.supabase.createClient(this.url, this.key); return this._c; } };
+function _oeHubConfig(){
+  var sheets = function(){ return fetch(SCRIPT_URL + '?action=config&_=' + Date.now()).then(function(r){ return r.json(); }); };
+  var c = OE_HUB.client(); if(!c) return sheets();
+  var go = c.auth.getSession().then(function(s){
+      if(s && s.data && s.data.session) return null;
+      return c.auth.signInAnonymously().then(function(r){ if(r && r.error) throw r.error; });
+    }).then(function(){ return c.from('hub_config').select('key,value').in('key', ['branches', 'perms', 'brands', 'jaedaengBranches']); })
+    .then(function(r){
+      if(r.error) throw r.error;
+      var m = { ok: true, source: 'supabase' }; (r.data || []).forEach(function(x){ m[x.key] = x.value; });
+      if(!m.branches || !m.branches.branches) throw new Error('hub_config ไม่มี branches');
+      /* ทะเบียนแบรนด์ยังเก็บที่ชีตอย่างเดียว (hub_config ไม่มี brands) — ดึงจากชีตมาเติม เครื่องที่ไม่เคยเปิดฮับจะได้เห็นแบรนด์ครบ */
+      if(Array.isArray(m.brands) && m.brands.length) return m;
+      return sheets().then(function(x){ if(x && Array.isArray(x.brands)) m.brands = x.brands; return m; }, function(){ return m; });
+    });
+  var cap = new Promise(function(_, no){ setTimeout(function(){ no(new Error('ช้าเกิน 15 วินาที')); }, 15000); });
+  return Promise.race([go, cap]).catch(function(e){ console.warn('[hub config] อ่าน Supabase ไม่ได้ ใช้ Google Sheets แทน', e && e.message); return sheets(); });
+}
 function oeLoadPermsFromHub(){
-  return fetch(SCRIPT_URL + '?action=config&_=' + Date.now())
-    .then(function(r){ return r.json(); })
+  return _oeHubConfig()
     .then(function(res){
       /* วาดหน้าเลือกแบรนด์ใหม่เฉพาะตอนรายชื่อเปลี่ยนจริง และต้องยัง
          ค้างอยู่หน้านั้น — ถ้าเลือกแบรนด์ไปแล้วห้ามลากกลับมา */
@@ -3709,6 +3731,16 @@ function _oeCacheBranches(res){
   }catch(e){}
   /* เปิดกล่องขอสิทธิ์ค้างไว้อยู่พอดี — เติมรายชื่อให้เลย ไม่ต้องปิดเปิดใหม่ */
   if($('reqModal') && $('reqModal').classList.contains('show')) _oeFillReqBranch();
+  /* หน้าเริ่มสอบเปิดค้างไว้ก่อนทะเบียนโหลดเสร็จ — เติมรายชื่อใหม่ โดยคงสาขาที่เลือกไว้ */
+  var bs = $('inBranch');
+  if(bs && !currentBranchName && $('examOverlay') && $('examOverlay').classList.contains('show')){
+    var keep = bs.value, reg = oeBranchRegistry();
+    if(reg.length){
+      bs.innerHTML = '<option value="">— เลือกสาขา —</option>' + reg.map(function(b){ return _oeBrOpt(b.name, b.code); }).join('');
+      bs.value = keep;
+      if(keep && bs.value !== keep){ bs.insertAdjacentHTML('afterbegin', '<option>' + esc(keep) + '</option>'); bs.value = keep; }
+    }
+  }
 }
 
 var OE_PERM_DEFAULTS = {
