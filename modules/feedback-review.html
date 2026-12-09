@@ -269,7 +269,7 @@ table.cov{border-collapse:separate;border-spacing:0;width:100%;min-width:760px;f
         <div class="duph"><b>ตรวจข้อความซ้ำทั้งระบบ</b><span class="muted">เทียบข้อมูลที่ลงระบบแล้วทุกชุด</span></div>
         <div class="dupc">
           <select id="dChan" aria-label="ช่องทาง"><option value="voc">VOC</option><option value="facebook">Facebook</option></select>
-          <select id="dBrand" aria-label="แบรนด์"><option value="">ทุกแบรนด์</option><option value="KT">Santa Fe KT</option><option value="FS">Santa Fe FS</option><option value="JD">เจ๊แดง</option></select>
+          <select id="dBrand" aria-label="แบรนด์"><option value="">ทุกแบรนด์</option><option value="KT">Santa Fe KT</option><option value="FS">Santa Fe FS</option></select>
           <label class="chk"><input type="checkbox" id="dSame" checked> เฉพาะสาขาเดียวกัน</label>
           <button type="button" class="btn" id="dRun">ตรวจ</button>
         </div>
@@ -550,7 +550,7 @@ function buildCovRows() {
   const ckk = b => ({id: "k" + b, g: "VOC · CSAT / NPS", name: BN[b] + " · " + (b === "FS" ? "Owner" : "BZM"), src: "ไฟล์ csat / Looker / rawdata", kind: "set",
     exp: expKey[b], get: m => (ck[m] && ck[m][b] ? [...ck[m][b]] : []), noun: b === "FS" ? "Owner" : "BZM",
     rkn: m => (rk && rk[m] && rk[m][b]) || 0});   // จำนวนสาขาที่มีใน Ranking ของเดือนนั้น
-  defs.push(cnt("KT"), brn("KT"), cnt("FS"), brn("FS"), cnt("JD"), ckk("KT"), ckk("FS"), ckk("JD"));
+  defs.push(cnt("KT"), brn("KT"), cnt("FS"), brn("FS"), ckk("KT"), ckk("FS"));   // เจ๊แดงตัดออกแล้ว ไม่ต้องตามนำเข้า
   defs.push({id: "fb", g: "Facebook", name: "ข้อร้องเรียน", src: "ไฟล์ สรุป_Complain_FB", kind: "flag", get: m => COV.data.fb.has(m) ? 1 : 0});
   COV.rowsDef = defs;
 }
@@ -764,7 +764,7 @@ const TPL = {
     extra: [{name: "สาขา", rows: [["รหัส", "ชื่อสาขา", "BZM"]], note: "ชีต \"สาขา\": รหัส · ชื่อสาขา · BZM ของแต่ละสาขา (ไม่ใส่ก็ได้ แต่ถ้าใส่ ระบบจะใช้ BZM ตามชีตนี้)"}]},
   vocsum: {file: "ฟอร์ม_สรุป_Complain_Voc.xlsx", sheet: "จัดหัวข้อ", what: "คำติจาก VOC ที่จัดหัวข้อแล้ว · 1 แถว = 1 คอมเมนต์ · ทุกแถวนับเป็นไม่พอใจ",
     cols: [["วันที่", "ต้องมี", "15/11/2026", ""], ["รหัส", "ต้องมี", "5001", "รหัสสาขา · เลขแรก 5 = KT, 8 = FS, 4 = เจ๊แดง"], ["สาขา", "", "ชื่อสาขา", ""],
-      ["แบรนด์", "", "KT", "KT / FS / JD · ว่างได้ ระบบดูจากรหัส (ต้องอยู่ติดซ้ายของ BZM)"], ["BZM", "ต้องมี", "ชื่อจริง (ชื่อเล่น)", ""],
+      ["แบรนด์", "", "KT", "KT / FS · ว่างได้ ระบบดูจากรหัส (ต้องอยู่ติดซ้ายของ BZM)"], ["BZM", "ต้องมี", "ชื่อจริง (ชื่อเล่น)", ""],
       ["คอมเมนต์", "ต้องมี", "รออาหารนาน", "ข้อความ (ต้องอยู่ติดซ้ายของหัวข้อย่อย)"], ["หัวข้อย่อย", "ต้องมี", "Food Waiting Time (เวลารออาหาร)", ""],
       ["หัวข้อหลัก", "ต้องมี", "คุณภาพอาหาร", "คุณภาพอาหาร / การบริการ / อื่นๆ"]],
     order: "ห้ามสลับลำดับคอลัมน์ แบรนด์ต้องอยู่ก่อน BZM และคอมเมนต์ต้องอยู่ก่อนหัวข้อย่อย"},
@@ -838,10 +838,13 @@ async function importFile(file, hold) {
   } catch (e) { busy(false); return toast("อ่านไฟล์ไม่ได้ ต้องเป็น .xlsx หรือ .xls"); }
   if (kind === "ranking") {                    // ไฟล์ Ranking: CSAT/NPS รายสาขา (ไม่มีเดือนในไฟล์)
     let r; try { r = parseRanking(aoa); } catch (e) { busy(false); return modal("ไฟล์นี้นำเข้าไม่ได้", `<div class="warn">${esc(e.message)}</div>`); }
+    r.rows = r.rows.filter(x => x.code[0] !== "4");   // เจ๊แดง (รหัส 4xxx) ตัดออกแล้ว ไม่นำเข้า
+    if (!r.rows.length) { busy(false); return modal("ไม่พบข้อมูล", "ไฟล์นี้ไม่มีสาขา KT / FS"); }
     busy(false); return previewRanking(file.name, r);
   }
   if (kind === "csat") {                       // ไฟล์สรุป CSAT/NPS ตามป้าย (เช่น csat 6.69.xlsx)
     let r; try { r = I.parseCsatSummary(aoa); } catch (e) { busy(false); return modal("ไฟล์นี้นำเข้าไม่ได้", `<div class="warn">${esc(e.message)}</div>`); }
+    r.csat = r.csat.filter(x => x.b !== "JD");   // เจ๊แดงตัดออกแล้ว ไม่นำเข้า
     busy(false); return previewCsat(file.name, r);
   }
   const parse = skip => kind === "facebook" ? I.parseFb(aoa, branchAoa, {skipSrc: skip, bzmMap: bzmMap(), month: I.monthFromName(file.name)})
@@ -852,7 +855,9 @@ async function importFile(file, hold) {
   busy(true, "ตรวจว่าเคยนำเข้าแล้วหรือยัง…"); await tick();
   let skip = {};
   try { skip = await FBStore.existingSrc(chanOf(kind), first.stats.dmin, first.stats.dmax); } catch (e) { busy(false); return toast("ต่อฐานข้อมูลไม่ได้: " + e.message); }
-  const res = parse(skip), resAll = parse();
+  /* เจ๊แดงตัดออกจาก VOC/Facebook แล้ว → ไม่นำเข้าแถวของเจ๊แดง */
+  const noJD = x => { x.rows = x.rows.filter(r => r.b !== "JD"); x.csat = (x.csat || []).filter(c => c.b !== "JD"); if (x.stats && x.stats.byBrand) x.stats.byBrand.JD = 0; return x; };
+  const res = noJD(parse(skip)), resAll = noJD(parse());
   if (kind === "facebook" || kind === "vocsum") [res, resAll].forEach(x => x.rows.forEach(r => { const c = r.b !== "FS" && branchCode(r), n = c && Branches.nameOf(c); if (n) r.br = c + " " + n; }));   // ชื่อสาขาตามทะเบียนของฮับ · ยกเว้น FS: ทะเบียนไม่มีสาขา FS และรหัส 80xx ของแบรนด์อื่นซ้ำกับ FS
   busy(false);
   if (hold) { hold.push({kind, name: file.name, res, resAll}); return; }
@@ -974,7 +979,6 @@ function htmlVoc(fileName, res) {
       <tr><th>จากไฟล์ได้</th><th class="r">แถว</th></tr>
       <tr><td>Santa Fe KT</td><td class="r">${fmt(st.byBrand.KT)}</td></tr>
       <tr><td>Santa Fe FS</td><td class="r">${fmt(st.byBrand.FS)}</td></tr>
-      <tr><td>เจ๊แดง</td><td class="r">${fmt(st.byBrand.JD)}</td></tr>
       <tr><td><b>รวมคอมเมนต์</b></td><td class="r"><b>${fmt(res.rows.length)}</b></td></tr>
       <tr><td>&nbsp;&nbsp;คำชม (csat_pos)</td><td class="r">${fmt(st.types["พอใจ"])}</td></tr>
       <tr><td>&nbsp;&nbsp;ไม่พอใจ (csat_neg)</td><td class="r">${fmt(st.types["ไม่พอใจ"])}</td></tr>
