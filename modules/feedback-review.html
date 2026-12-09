@@ -166,7 +166,13 @@ table.tb{width:100%;border-collapse:separate;border-spacing:0;font-size:13.5px}
 .ftabs button.on em{background:#fff1e6;color:#c2410c}
 .igrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,340px);gap:14px;align-items:start}
 @media(max-width:1000px){.igrid{grid-template-columns:minmax(0,1fr)}}
-.ftags{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px}.ftags span{font-size:12px;font-weight:600;color:var(--text2);border:1px solid var(--border);background:var(--bg2);border-radius:999px;padding:3px 10px}
+.tpl{margin:10px 0 14px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--bg3)}
+.tpl-h{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:8px}.tpl-h b{font-size:13px}.tpl-h small{font-size:12px;color:var(--text3)}
+.tpl-b{display:flex;gap:6px;flex-wrap:wrap}
+.tpl-b button{display:inline-flex;align-items:center;gap:6px;min-height:34px;font:inherit;font-size:12.5px;font-weight:700;color:var(--text2);border:1px solid var(--border);background:var(--bg2);border-radius:999px;padding:4px 12px;cursor:pointer;transition:border-color .15s,color .15s,background .15s}
+.tpl-b button::before{content:"";width:12px;height:12px;flex:none;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v11M7 10l5 5 5-5M5 20h14'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v11M7 10l5 5 5-5M5 20h14'/%3E%3C/svg%3E") center/contain no-repeat}
+.tpl-b button:hover,.tpl-b button:focus-visible{border-color:#f97316;color:#C2410C;background:#FFF7ED;outline:none}
+@media (max-width:640px){.tpl-b button{min-height:40px}}
 .todo{background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:12px 14px}
 .todo .th{display:flex;justify-content:space-between;align-items:center;font-size:15px;margin-bottom:8px}.todo .th span{color:#dc2626;font-size:12.5px;font-weight:700}
 .todo .ti{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--border);cursor:pointer}
@@ -234,7 +240,16 @@ table.cov{border-collapse:separate;border-spacing:0;width:100%;min-width:760px;f
             <div class="s">หรือแตะเพื่อเลือกไฟล์ · ระบบดูเองว่าเป็นไฟล์ VOC, CSAT หรือ Facebook</div>
             <input type="file" id="file" accept=".xlsx,.xls" class="hide" multiple>
           </div>
-          <div class="ftags"><span>VOC · rawdata_….xlsx</span><span>Facebook · สรุป_Complain_FB….xlsx</span></div>
+          <div class="tpl" id="tplBar">
+            <div class="tpl-h"><b>ฟอร์มตั้งต้น</b><small>ไฟล์เปล่าพร้อมหัวคอลัมน์ที่ระบบอ่านได้ · มีชีตคำอธิบายว่าแต่ละช่องกรอกอะไร</small></div>
+            <div class="tpl-b">
+              <button type="button" data-tpl="voc">VOC · rawdata</button>
+              <button type="button" data-tpl="facebook">Facebook · Complain FB</button>
+              <button type="button" data-tpl="vocsum">สรุป Complain Voc</button>
+              <button type="button" data-tpl="csat">CSAT / NPS ตามป้าย</button>
+              <button type="button" data-tpl="ranking">CSAT / NPS รายสาขา</button>
+            </div>
+          </div>
           <div class="bh" style="margin-top:6px"><b>ไฟล์ในคิว</b><small>ไฟล์ที่ไม่มีเคสใหม่กดข้ามได้ในกล่องตรวจ</small></div>
           <div id="impQueue"></div>
           <label class="mg"><input type="checkbox" id="mergeOn" checked> รวมไฟล์ชนิดเดียวกันเป็นชุดเดียว</label>
@@ -399,6 +414,7 @@ async function boot() {
 
 function wire() {
   const dz = $("#drop"), fi = $("#file");
+  $("#tplBar").onclick = e => { const b = e.target.closest("[data-tpl]"); if (b) dlTemplate(b.dataset.tpl); };
   dz.onclick = () => fi.click();
   dz.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fi.click(); } };
   fi.onchange = () => { queueImport(fi.files); fi.value = ""; };
@@ -726,6 +742,69 @@ async function runImportQueue() {
       }
     }
   } finally { importBusy = false; importNow = null; paintQueue(); }
+}
+/* ฟอร์มตั้งต้น: ไฟล์เปล่าที่มีหัวคอลัมน์ตรงกับตัวอ่านไฟล์แต่ละชนิด + ชีต "คำอธิบาย"
+   ชื่อชีตข้อมูลและหัวคอลัมน์ต้องตรงกับที่ importFile/feedback-import.js ใช้ตรวจชนิดไฟล์ · ชีตคำอธิบายใส่ชื่อคอลัมน์แถวละ 1 ชื่อ จึงไม่ถูกจับเป็นชีตข้อมูล */
+const TPL = {
+  voc: {file: "ฟอร์ม_rawdata_VOC.xlsx", sheet: "Raw Data", what: "ไฟล์คอมเมนต์และคะแนนรายใบสำรวจ (VOC) · 1 แถว = 1 ใบสำรวจ",
+    cols: [["RD ID", "ต้องมี", "R0001", "เลขใบสำรวจ ห้ามซ้ำ (ใช้กันนำเข้าซ้ำ)"], ["Branch ID", "ต้องมี", "5001", "รหัสสาขา 4 หลัก"], ["Branch Name", "", "ชื่อสาขา", ""],
+      ["Branch Type", "ต้องมี", "Santa Fe - KT", "ต้องมีคำว่า KT, FS หรือ เจ๊แดง เพื่อบอกแบรนด์"], ["Brand", "", "Santa Fe", ""],
+      ["Branch Zone", "", "ชื่อจริง (ชื่อเล่น)", "KT/เจ๊แดง = ชื่อ BZM · FS ระบบหา Owner/BZM จากรหัสสาขาเอง"],
+      ["Transaction Date", "ต้องมี", "2026-11-15 13:30", "วันที่ใช้บริการ · ปปปป-ดด-วว หรือ วว/ดด/ปปปป (ปี พ.ศ. ได้)"], ["Completed Date", "", "2026-11-15 14:02", "ใช้แทนเมื่อ Transaction Date ว่าง"],
+      ["csat", "ต้องมี", "9", "คะแนน 0-10 · 0-4 นับเป็นไม่พอใจ"], ["nps", "", "10", "คะแนน 0-10"],
+      ["csat_pos", "ต้องมี", "อาหารอร่อย", "คำชม (ช่องว่างได้ แต่ต้องมีคอลัมน์)"], ["poscat1", "", "Food Taste", "หมวดของคำชม ตามชีต \"รายชื่อหมวด\""], ["poscat2", "", "", ""], ["poscat3", "", "", ""],
+      ["csat_neg", "ต้องมี", "รออาหารนาน", "คำติ (ว่างได้)"], ["negcat1", "", "Food Waiting Time", "หมวดของคำติ"], ["negcat2", "", "", ""], ["negcat3", "", "", ""],
+      ["Suggestion", "ต้องมี", "อยากให้มีเมนูใหม่", "ข้อเสนอแนะ (ว่างได้)"], ["sugcat1", "", "Food Variety", "หมวดของข้อเสนอแนะ"], ["sugcat2", "", "", ""], ["sugcat3", "", "", ""]],
+    cats: true},
+  facebook: {file: "ฟอร์ม_สรุป_Complain_FB.xlsx", sheet: "รายละเอียด Complaint", what: "ข้อร้องเรียนจาก Facebook · 1 แถว = 1 เคส · ทุกเคสนับเป็นไม่พอใจ",
+    cols: [["แบรนด์", "", "Santa Fe KT", "ว่างได้ ระบบดูจากรหัสสาขา (5 = KT, 8 = FS)"], ["วันที่", "ต้องมี", "15/11/2026", "วันที่ลูกค้าร้องเรียน"], ["รหัส", "ต้องมี", "5001", "รหัสสาขา 4 หลัก"],
+      ["สาขา", "", "ชื่อสาขา", ""], ["complain", "ต้องมี", "สเต๊กไม่สุก ได้ของช้า", "ข้อความร้องเรียน · แถวที่ช่องนี้ว่างจะถูกข้าม"],
+      ...I.FB_CATS.map(c => [c[0], "", "1", "ใส่ 1 ถ้าเคสนี้อยู่หมวด " + c[1] + " · ว่าง = ไม่ใช่"]),
+      ["ค่าใช้จ่าย", "", "350", ""], ["เลขที่เอกสาร", "", "", ""], ["ระดับความรุนแรง", "", "", ""], ["วันที่ปิดเคส", "", "18/11/2026", "มีวันที่ = ปิดเรื่องแล้ว"], ["จำนวนวันรวม", "", "3", ""], ["หมายเหตุ", "", "", ""]],
+    extra: [{name: "สาขา", rows: [["รหัส", "ชื่อสาขา", "BZM"]], note: "ชีต \"สาขา\": รหัส · ชื่อสาขา · BZM ของแต่ละสาขา (ไม่ใส่ก็ได้ แต่ถ้าใส่ ระบบจะใช้ BZM ตามชีตนี้)"}]},
+  vocsum: {file: "ฟอร์ม_สรุป_Complain_Voc.xlsx", sheet: "จัดหัวข้อ", what: "คำติจาก VOC ที่จัดหัวข้อแล้ว · 1 แถว = 1 คอมเมนต์ · ทุกแถวนับเป็นไม่พอใจ",
+    cols: [["วันที่", "ต้องมี", "15/11/2026", ""], ["รหัส", "ต้องมี", "5001", "รหัสสาขา · เลขแรก 5 = KT, 8 = FS, 4 = เจ๊แดง"], ["สาขา", "", "ชื่อสาขา", ""],
+      ["แบรนด์", "", "KT", "KT / FS / JD · ว่างได้ ระบบดูจากรหัส (ต้องอยู่ติดซ้ายของ BZM)"], ["BZM", "ต้องมี", "ชื่อจริง (ชื่อเล่น)", ""],
+      ["คอมเมนต์", "ต้องมี", "รออาหารนาน", "ข้อความ (ต้องอยู่ติดซ้ายของหัวข้อย่อย)"], ["หัวข้อย่อย", "ต้องมี", "Food Waiting Time (เวลารออาหาร)", ""],
+      ["หัวข้อหลัก", "ต้องมี", "คุณภาพอาหาร", "คุณภาพอาหาร / การบริการ / อื่นๆ"]],
+    order: "ห้ามสลับลำดับคอลัมน์ แบรนด์ต้องอยู่ก่อน BZM และคอมเมนต์ต้องอยู่ก่อนหัวข้อย่อย"},
+  csat: {file: "ฟอร์ม_csat_ตามป้าย.xlsx", sheet: "csat", what: "คะแนน CSAT / NPS รวมของเดือน แยกตามป้าย BZM / Owner",
+    cols: [["Location_Meta6", "ต้องมี", "ชื่อจริง (ชื่อเล่น)", "KT/เจ๊แดง = ชื่อ BZM แบบมีวงเล็บชื่อเล่น · FS = ป้ายผู้ติดต่อของ Owner ตามแพลตฟอร์ม"],
+      ["csat_score", "ต้องมี", "92.5", "คะแนน 0-100"], ["nps_score", "", "71.4", ""], ["n", "", "120", "จำนวนใบสำรวจ (ใช้ถ่วงน้ำหนักเมื่อป้ายซ้ำ)"]],
+    month: true},
+  ranking: {file: "ฟอร์ม_csat_รายสาขา.xlsx", sheet: "ranking", what: "คะแนน CSAT / NPS ของเดือน แยกรายสาขา (แบบไฟล์ Looker)",
+    cols: [["Location_Meta2", "ต้องมี", "5001", "รหัสสาขา 4 หลัก"], ["Location_Meta3", "", "ชื่อสาขา", ""], ["csat_score", "ต้องมี", "92.5", "คะแนน 0-100 · แถวที่ว่างจะถูกข้าม"],
+      ["nps_score", "ต้องมี", "71.4", ""], ["rank", "", "1", ""], ["n", "", "45", "จำนวนใบสำรวจ"]],
+    month: true}
+};
+function tplBook(key) {
+  const t = TPL[key], wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet([t.cols.map(c => c[0])]);
+  ws["!cols"] = t.cols.map(c => ({wch: Math.max(10, c[0].length + 4, String(c[2]).length + 2)}));
+  XLSX.utils.book_append_sheet(wb, ws, t.sheet);
+  (t.extra || []).forEach(x => { const s = XLSX.utils.aoa_to_sheet(x.rows); s["!cols"] = x.rows[0].map(() => ({wch: 18})); XLSX.utils.book_append_sheet(wb, s, x.name); });
+  const help = [["ฟอร์ม: " + t.what], [], ["วิธีใช้"],
+    ["1. กรอกข้อมูลในชีต \"" + t.sheet + "\" ต่อจากแถวหัวคอลัมน์ ห้ามแก้ชื่อหัวคอลัมน์และชื่อชีต"],
+    ["2. ช่อง \"ต้องมี\" คือคอลัมน์ที่ต้องอยู่ในไฟล์ · คอลัมน์อื่นลบได้ถ้าไม่ใช้"],
+    [t.order ? "3. " + t.order : "3. ลำดับคอลัมน์สลับได้"],
+    [t.month ? "4. ไฟล์นี้ไม่มีเดือนในตัว ตั้งชื่อไฟล์ให้มีเดือน เช่น csat 11.69.xlsx ระบบจะเดาเดือนให้ หรือเลือกเดือนตอนนำเข้า" : "4. ชีต \"คำอธิบาย\" นี้ลบได้ ระบบไม่อ่าน"],
+    ["5. นำเข้าที่หน้า นำเข้า & ตรวจสอบข้อมูล > แท็บนำเข้าไฟล์"], [],
+    ["คอลัมน์", "ต้องมี", "ตัวอย่าง", "หมายเหตุ"], ...t.cols];
+  (t.extra || []).forEach(x => help.push([], [x.note]));
+  const hs = XLSX.utils.aoa_to_sheet(help);
+  hs["!cols"] = [{wch: 22}, {wch: 8}, {wch: 26}, {wch: 60}];
+  XLSX.utils.book_append_sheet(wb, hs, "คำอธิบาย");
+  if (t.cats) {
+    const cs = XLSX.utils.aoa_to_sheet([["ชื่อหมวด (กรอกในช่อง poscat / negcat / sugcat)", "หัวข้อย่อยในแดชบอร์ด", "หัวข้อหลัก"], ...Object.keys(I.CAT).map(k => [k, I.CAT[k][0], I.CAT[k][1]])]);
+    cs["!cols"] = [{wch: 34}, {wch: 52}, {wch: 26}];
+    XLSX.utils.book_append_sheet(wb, cs, "รายชื่อหมวด");
+  }
+  return wb;
+}
+function dlTemplate(key) {
+  if (!TPL[key]) return;
+  try { XLSX.writeFile(tplBook(key), TPL[key].file); toast("ดาวน์โหลด " + TPL[key].file); }
+  catch (e) { toast("สร้างไฟล์ไม่สำเร็จ: " + (e.message || e)); }
 }
 /* BZM ของแต่ละสาขาจากชีต "สาขา" ของไฟล์ Complain FB รุ่นใหม่ (มีคอลัมน์ BZM) · จำไว้ใช้กับไฟล์ .xls รุ่นเก่าที่ไม่มี BZM */
 function learnBzm(aoa) {
