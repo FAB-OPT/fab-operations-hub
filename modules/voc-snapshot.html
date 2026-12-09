@@ -549,7 +549,19 @@ function loadSample(){
 function index(){
   /* FS: Owner / BZM ตามตารางเขต (Business Zone 25/8/2026) ของรหัสสาขา — ไม่ใช่ป้ายดิบจากแพลตฟอร์ม */
   if(window.FBImport && FBImport.FS_ZONE){
-    for(const r of DATA.rows){ if(r.b!=='FS') continue; const fz=FBImport.FS_ZONE[(String(r.br||'').match(/^(\d{4})/)||[])[1]]; if(fz){ r.o=fz.o; r.z=fz.z; } }
+    /* สาขาที่ไม่อยู่ในตารางเขต (ปิดแล้ว/เปิดใหม่) ป้ายดิบจากไฟล์ยังหลุดเข้าตัวกรอง BZM ("คุณเหมียว", "พลเดช", สะกดผิด "หลุยส่")
+       → ป้ายผู้ติดต่อแปลงเป็น Owner · Owner ที่รู้จักใช้ BZM ของ Owner นั้น · ที่เหลือจับคู่ชื่อต้นกับ BZM ในตารางเขต */
+    const ZB={}; for(const c in FBImport.FS_ZONE){ const v=FBImport.FS_ZONE[c]; ZB[v.o]=v.z; }
+    const BZ=[...new Set(Object.values(ZB))], first=s=>String(s||'').replace(/^คุณ\s*/,'').split(/[\s(]/)[0];
+    for(const r of DATA.rows){
+      if(r.b!=='FS') continue;
+      const fz=FBImport.FS_ZONE[(String(r.br||'').match(/^(\d{4})/)||[])[1]];
+      if(fz){ r.o=fz.o; r.z=fz.z; continue; }
+      const lab=String(r.z||'').replace(/\s*,\s*/g,', ').trim();
+      if(!r.o && FBImport.OWNER_OF[lab]) r.o=FBImport.OWNER_OF[lab];
+      if(r.o && ZB[r.o]) { r.z=ZB[r.o]; continue; }
+      const hit=BZ.find(z=>first(z)===first(lab)); if(hit) r.z=hit;
+    }
   }
   /* ประเภทมีแค่ พอใจ / ไม่พอใจ ตัดจากคะแนน: 0–4 = ไม่พอใจ · 5–10 = พอใจ (แถวที่ลงระบบไปก่อนหน้านี้ด้วยเกณฑ์เก่าก็แสดงตามเกณฑ์นี้) */
   for(const r of DATA.rows){ if(typeof r.s==='number' && isFinite(r.s)) r.ty = r.s<=4 ? 'ไม่พอใจ' : 'พอใจ'; }
