@@ -7783,7 +7783,21 @@ function oeRegradeOffer(exam){
    (สีรายข้อ · ปุ่มกรองเฉพาะข้อที่ผิด) เพราะรู้ว่าข้อไหนผิดแล้วสอบซ้ำ
    ก็เท่ากับได้เฉลยไปครึ่งหนึ่ง */
 /* BZM เห็นเฉลยด้วย (ตามที่ตั้งสิทธิ์ให้ BZM) · สาขายังไม่เห็น */
-function _oeSeeKey(){ var r = _oeRole(); return r === 'admin' || r === 'bzm'; }
+/* Support เห็นเฉลยได้เฉพาะผลสอบของแบรนด์ Top Secret (ราเมน/คาเฟ่) · แบรนด์อื่นยังเห็นแค่ถูกกี่ข้อ ผิดกี่ข้อ
+   ดูแบรนด์จากใบที่เปิดอยู่ก่อน ไม่ได้เปิดใบไหน (หน้าสถิติรายข้อ) ใช้แบรนด์ที่เลือกอยู่ */
+function _oeIsTopBrand(b){
+  if(!b) return false;
+  var t = (String(b.key || '') + String(b.name || '')).toLowerCase().replace(/[\s_\-]+/g, '');
+  return /topsecret|ท็อปซีเคร็ต|ท็อปซีเครท/.test(t);
+}
+function _oeSeeKey(){
+  var r = _oeRole();
+  if(r === 'admin' || r === 'bzm') return true;
+  if(r !== 'support') return false;
+  var b = _oeResCur ? _oeBrandOfResult(_oeResCur)
+    : ((currentBrand && currentBrand !== 'all') ? (BRANDS.filter(function(x){ return x.key === currentBrand; })[0] || null) : null);
+  return _oeIsTopBrand(b);
+}
 function _oeAnsBlank(a){
   if(!a) return true;
   var my = String(a.my == null ? '' : a.my).trim();
