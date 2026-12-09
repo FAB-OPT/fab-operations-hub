@@ -509,12 +509,14 @@ const nickKey = nickNorm;
    ชื่อตามทะเบียนฮับถ้ามีรหัสนั้น · ไม่มี = ป้ายที่พบบ่อยที่สุดในข้อมูล */
 function canonBranch(rows){
   const code = r => (String(r.br||'').match(/^(\d{4})/)||[])[1];
-  const cnt = {};
-  for(const r of rows){ const c=code(r); if(!c) continue; const o=cnt[c]||(cnt[c]={}); o[r.br]=(o[r.br]||0)+1; }
+  const cnt = {}, fs = {};
+  for(const r of rows){ const c=code(r); if(!c) continue; const o=cnt[c]||(cnt[c]={}); o[r.br]=(o[r.br]||0)+1; if(r.b==='FS') fs[c]=1; }
   const names = HUBCFG.branches||{}, canon = {};
+  /* ทะเบียนฮับไม่มีสาขา Santa Fe FS และใช้รหัส 80xx ของแบรนด์อื่นซ้ำกับ FS (8001 FAB Avenue ≠ FS 8001 บิ๊กซีเอ็กซ์ตร้า หาดใหญ่)
+     → FS ไม่ใช้ชื่อจากทะเบียน ใช้ป้ายที่พบบ่อยที่สุดในข้อมูล */
   for(const c in cnt){
     const e = Object.entries(cnt[c]); if(e.length<2) continue;
-    canon[c] = names[c] ? c+' '+String(names[c]).trim() : e.sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'th'))[0][0];
+    canon[c] = names[c] && !fs[c] ? c+' '+String(names[c]).trim() : e.sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'th'))[0][0];
   }
   for(const r of rows){ const c=code(r); if(c && canon[c]) r.br = canon[c]; }
 }
