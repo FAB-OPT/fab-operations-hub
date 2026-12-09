@@ -341,8 +341,8 @@ table.cov{border-collapse:separate;border-spacing:0;width:100%;min-width:760px;f
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.53.0/dist/umd/supabase.js"></script>
 <script src="hub-docstore.js?v=20261006b"></script>
-<script src="feedback-store.js?v=20261117b"></script>
-<script src="feedback-import.js?v=20261103b"></script>
+<script src="feedback-store.js?v=20261209a"></script>
+<script src="feedback-import.js?v=20261209a"></script>
 <script>
 "use strict";
 const {Hub, Cfg, Branches} = HubMod;
@@ -817,7 +817,7 @@ function bzmMap() { try { return JSON.parse(localStorage.getItem("fbBzmMap") || 
 async function importFile(file, hold) {
   busy(true, "กำลังอ่านไฟล์…"); await tick();
   let kind = "", aoa = null, branchAoa = null, vsParts = null;
-  const chanOf = k => k === "vocsum" ? "voc" : k;
+  const chanOf = k => k === "vocsum" || k === "vocrpt" ? "voc" : k;
   try {
     const wb = XLSX.read(new Uint8Array(await file.arrayBuffer()), {type: "array", dense: true});
     const toAoa = n => XLSX.utils.sheet_to_json(wb.Sheets[n], {header: 1, raw: true, defval: null});
@@ -829,11 +829,14 @@ async function importFile(file, hold) {
       || (!rawName && !csName ? wb.SheetNames.find(n => toAoa(n).slice(0, 8).some(r => (r || []).includes("complain") && ((r || []).includes("แบรนด์") || (r || []).includes("รหัส")))) : null);   // ไฟล์ .xls รุ่นเก่า (ม.ค.-มิ.ย. 2026) ไม่มีคอลัมน์แบรนด์ ชีตชื่อ "รายละเอียด_…"
     /* ไฟล์สรุป "Complain Voc" — ชีตที่จัดหัวข้อแล้วหรือชีตรายละเอียด (ไม่มีเคส Facebook/rawdata/CSAT) */
     const volParts = (rawName || csName || fbName) ? [] : wb.SheetNames.map(n => { const a = toAoa(n), k = I.vsKind(a); return k ? {kind: k, aoa: a} : null; }).filter(Boolean);
+    /* รายงานคอมเมนต์แบบแดชบอร์ด (ชีต KT / FS: ประเภท · สาขา · BZM · วันที่ · เวลา · คะแนน · คอมเมนต์ · หัวข้อย่อย · หัวข้อหลัก) */
+    const rptParts = (rawName || rkName || csName || fbName || volParts.length) ? [] : wb.SheetNames.map(n => { const a = toAoa(n); return I.rptKind(a) ? {name: n, aoa: a} : null; }).filter(Boolean);
     if (rkName) { kind = "ranking"; aoa = toAoa(rkName); }
     else if (csName) { kind = "csat"; aoa = toAoa(csName); }
     else if (rawName) { kind = "voc"; aoa = toAoa(rawName); }
     else if (fbName) { kind = "facebook"; aoa = toAoa(fbName); const bn = wb.SheetNames.find(n => n.trim() === "สาขา"); branchAoa = bn ? toAoa(bn) : null; learnBzm(branchAoa); }
     else if (volParts.length) { kind = "vocsum"; vsParts = volParts; }
+    else if (rptParts.length) { kind = "vocrpt"; vsParts = rptParts; }
     else { const n = wb.SheetNames.find(x => !/dictionary/i.test(x)); kind = "voc"; aoa = toAoa(n); }
   } catch (e) { busy(false); return toast("อ่านไฟล์ไม่ได้ ต้องเป็น .xlsx หรือ .xls"); }
   if (kind === "ranking") {                    // ไฟล์ Ranking: CSAT/NPS รายสาขา (ไม่มีเดือนในไฟล์)
@@ -848,13 +851,19 @@ async function importFile(file, hold) {
     busy(false); return previewCsat(file.name, r);
   }
   const parse = skip => kind === "facebook" ? I.parseFb(aoa, branchAoa, {skipSrc: skip, bzmMap: bzmMap(), month: I.monthFromName(file.name)})
-    : kind === "vocsum" ? I.parseVocSummary(vsParts, {skipSrc: skip}) : I.parseRaw(aoa, {skipSrc: skip});
+    : kind === "vocsum" ? I.parseVocSummary(vsParts, {skipSrc: skip})
+    : kind === "vocrpt" ? I.parseVocReport(vsParts, {skipSrc: skip, skipText: skip ? skipText : {}}) : I.parseRaw(aoa, {skipSrc: skip});
+  let skipText = {};
   let first;
   try { first = parse(); } catch (e) { busy(false); return modal("ไฟล์นี้นำเข้าไม่ได้", `<div class="warn">${esc(e.message)}</div>`); }
   if (!first.rows.length && !first.csat.length) { busy(false); return modal("ไม่พบข้อมูล", "ไม่พบแถวที่ใช้ได้ในไฟล์นี้"); }
   busy(true, "ตรวจว่าเคยนำเข้าแล้วหรือยัง…"); await tick();
   let skip = {};
-  try { skip = await FBStore.existingSrc(chanOf(kind), first.stats.dmin, first.stats.dmax); } catch (e) { busy(false); return toast("ต่อฐานข้อมูลไม่ได้: " + e.message); }
+  try {
+    skip = await FBStore.existingSrc(chanOf(kind), first.stats.dmin, first.stats.dmax);
+    /* ไม่มีเลขใบสำรวจ → เทียบกับคอมเมนต์ที่มีอยู่แล้ว (จาก rawdata หรือไฟล์อื่น) ด้วยวันที่ + สาขา + ข้อความ */
+    if (kind === "vocrpt") (await FBStore.existingText("voc", first.stats.dmin, first.stats.dmax)).forEach(x => { skipText[I.textKey(String(x.d).slice(0, 10), branchCode(x), x.c)] = 1; });
+  } catch (e) { busy(false); return toast("ต่อฐานข้อมูลไม่ได้: " + e.message); }
   /* เจ๊แดงตัดออกจาก VOC/Facebook แล้ว → ไม่นำเข้าแถวของเจ๊แดง */
   const noJD = x => { x.rows = x.rows.filter(r => r.b !== "JD"); x.csat = (x.csat || []).filter(c => c.b !== "JD"); if (x.stats && x.stats.byBrand) x.stats.byBrand.JD = 0; return x; };
   const res = noJD(parse(skip)), resAll = noJD(parse());
@@ -970,6 +979,27 @@ function htmlFb(fileName, res) {
       <li>เคยนำเข้าแล้ว ข้ามให้: <b>${fmt(st.dupSrc)}</b>${st.nocat ? ` · ไม่มีหมวด ${fmt(st.nocat)}` : ""}${st.noBrand ? ` · ไม่รู้แบรนด์ ข้าม ${fmt(st.noBrand)}` : ""}</li>
     </ul>`;
 }
+function htmlRpt(fileName, res) {
+  const st = res.stats, keep = res.rows.filter(r => r.state === "staging").length, drop = res.rows.length - keep, nc = Object.keys(st.newcat).length;
+  return `
+    <div class="note" style="margin-bottom:8px">${esc(fileName)} · รายงานคอมเมนต์ · วันที่ ${esc(fmtD(st.dmin))} – ${esc(fmtD(st.dmax))} · อ่านได้ ${fmt(st.responses)} คอมเมนต์</div>
+    <table class="mtab">
+      <tr><th>เข้าชุดตรวจสอบ</th><th class="r">แถว</th></tr>
+      <tr><td>Santa Fe KT</td><td class="r">${fmt(st.byBrand.KT)}</td></tr>
+      <tr><td>Santa Fe FS</td><td class="r">${fmt(st.byBrand.FS)}</td></tr>
+      <tr><td><b>รวมคอมเมนต์</b></td><td class="r"><b>${fmt(res.rows.length)}</b></td></tr>
+      <tr><td>&nbsp;&nbsp;พอใจ</td><td class="r">${fmt(st.types["พอใจ"])}</td></tr>
+      <tr><td>&nbsp;&nbsp;ไม่พอใจ</td><td class="r">${fmt(st.types["ไม่พอใจ"])}</td></tr>
+    </table>
+    <div style="margin:8px 0;line-height:1.8">ตั้งเป็น “คงไว้” <b class="num">${fmt(keep)}</b> แถว · ตั้งเป็น “ข้าม” <b class="num">${fmt(drop)}</b> แถว</div>
+    <ul class="note" style="padding-left:18px">
+      <li>มีในระบบแล้ว ข้ามให้: <b>${fmt(st.dupSrc)}</b> แถว (เทียบวันที่ + สาขา + ข้อความ รวมที่มาจากไฟล์ rawdata)</li>
+      <li>ประเภทตัดจากคะแนน 0–4 = ไม่พอใจ · 5–10 = พอใจ · ไม่มีคะแนนใช้ตามคอลัมน์ประเภท</li>
+      <li>ข้อความไม่มีเนื้อหา (ตั้งข้าม): <b>${fmt(st.noise)}</b> · ซ้ำในไฟล์ สาขา-วันเดียวกัน (ตั้งข้าม): <b>${fmt(st.dupText)}</b> · ปิดบังเบอร์/อีเมล: <b>${fmt(st.masked)}</b>${st.noBrand ? ` · ไม่รู้แบรนด์ ข้าม ${fmt(st.noBrand)}` : ""}${st.noDate ? ` · ไม่มีวันที่ ข้าม ${fmt(st.noDate)}` : ""}</li>
+      <li>หัวข้อที่แดชบอร์ดไม่มี (ติดธง “หมวดใหม่”): ${nc} หัวข้อ</li>
+      <li>ไฟล์นี้ไม่มี CSAT / NPS · นำเข้าคะแนนแยกด้วยไฟล์ csat หรือ Looker</li>
+    </ul>`;
+}
 function htmlVoc(fileName, res) {
   const st = res.stats, keep = res.rows.filter(r => r.state === "staging").length, drop = res.rows.length - keep;
   const nc = Object.keys(st.newcat).length;
@@ -998,7 +1028,7 @@ function htmlVoc(fileName, res) {
 /* หน้าต่างตรวจไฟล์ก่อนสร้างชุด · เลือกโหมด: เพิ่มเฉพาะใบใหม่ / แทนที่ข้อมูลช่วงเดียวกันด้วยไฟล์นี้ทั้งชุด */
 function previewImport(kind, fileName, resAdd, resAll) {
   let mode = "add", existing = null;
-  const isFb = kind === "facebook", isVs = kind === "vocsum", chan = isVs ? "voc" : kind, unit = isFb ? "เคส" : "คอมเมนต์";
+  const isFb = kind === "facebook", isVs = kind === "vocsum", isRpt = kind === "vocrpt", chan = isVs || isRpt ? "voc" : kind, unit = isFb ? "เคส" : "คอมเมนต์";
   const isRep = m => m === "replace" || m === "replace_complaints";
   const cur = () => isRep(mode) ? resAll : resAdd;
   const repLabel = isVs
@@ -1007,7 +1037,7 @@ function previewImport(kind, fileName, resAdd, resAll) {
   const brandsIn = r => Object.keys(r.stats.byBrand).filter(k => r.stats.byBrand[k] > 0);
   const body = document.createElement("div");
   body.innerHTML = `
-    <div class="modeopt">
+    <div class="modeopt hide" id="modeOpt">
       <label><input type="radio" name="imode" value="add" checked><span><b>เพิ่มเฉพาะใบใหม่</b> (แนะนำ)<small>ข้ามใบที่เคยนำเข้าแล้ว · สิ่งที่แอดมินแก้ไว้ไม่ถูกเขียนทับ · ใบที่แพลตฟอร์มแก้ภายหลังจะไม่เข้า</small></span></label>
       ${repLabel}
     </div>
@@ -1015,7 +1045,7 @@ function previewImport(kind, fileName, resAdd, resAll) {
     <div id="pv"></div>`;
   const draw = () => {
     const r = cur();
-    $("#pv", body).innerHTML = (isFb || isVs) ? htmlFb(fileName, r) : htmlVoc(fileName, r);
+    $("#pv", body).innerHTML = isRpt ? htmlRpt(fileName, r) : (isFb || isVs) ? htmlFb(fileName, r) : htmlVoc(fileName, r);
     const w = $("#repWarn", body);
     w.classList.toggle("hide", !isRep(mode));
     if (isRep(mode)) w.innerHTML = existing == null ? "กำลังนับข้อมูลเดิมที่จะถูกแทนที่…" : `เมื่ออนุมัติ จะลบ${unit}เดิมที่ลงระบบแล้ว <b class="num">${fmt(existing)}</b> แถว (ช่วง ${esc(fmtD(r.stats.dmin))} – ${esc(fmtD(r.stats.dmax))} · แบรนด์ ${esc(brandsIn(r).join(", "))})${isFb ? "" : " และ CSAT/NPS ของช่วงนั้น"} แล้วใช้ข้อมูลจากไฟล์นี้แทน — ถอนการอนุมัติแล้วข้อมูลเดิมไม่กลับมา (ต้องนำเข้าไฟล์เดิมใหม่)`;
@@ -1029,7 +1059,11 @@ function previewImport(kind, fileName, resAdd, resAll) {
     }
   });
   draw();
-  modal("ตรวจไฟล์ก่อนสร้างชุดตรวจสอบ" + (isFb ? " (Facebook)" : isVs ? " (สรุป Complain Voc)" : ""), body, [{text: (!cur().rows.length && !cur().csat.length) ? "ข้ามไฟล์นี้" : "สร้างชุดตรวจสอบ", fn: async () => {
+  /* ให้เลือก เพิ่ม/แทนที่ เฉพาะเมื่อมีข้อมูลเดิมในช่วงวันที่และแบรนด์ของไฟล์ · ไม่มีข้อมูลเดิม = เพิ่มอย่างเดียว ไม่ต้องถาม */
+  FBStore.countLive(chan, resAll.stats.dmin, resAll.stats.dmax, brandsIn(resAll), isVs ? "ไม่พอใจ" : null)
+    .then(n => { existing = n; if (n > 0) $("#modeOpt", body).classList.remove("hide"); })
+    .catch(() => $("#modeOpt", body).classList.remove("hide"));
+  modal("ตรวจไฟล์ก่อนสร้างชุดตรวจสอบ" + (isFb ? " (Facebook)" : isVs ? " (สรุป Complain Voc)" : isRpt ? " (รายงานคอมเมนต์)" : ""), body, [{text: (!cur().rows.length && !cur().csat.length) ? "ข้ามไฟล์นี้" : "สร้างชุดตรวจสอบ", fn: async () => {
     const res = cur();
     if (!res.rows.length && !res.csat.length) return true;   /* ไม่มีรายการใหม่ ข้ามได้ ไปไฟล์ถัดไปในคิว */
     busy(true, "กำลังส่งข้อมูลเข้าฐานข้อมูล…", 0);

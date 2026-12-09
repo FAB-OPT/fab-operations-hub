@@ -90,6 +90,14 @@
     },
 
     /* src_id ที่เคยนำเข้าแล้ว (ช่วงวันที่ที่ไฟล์ครอบคลุม) */
+    /* วันที่ + สาขา + ข้อความ ของแถวที่มีอยู่แล้ว (ทุกสถานะ) · ใช้กับไฟล์ที่ไม่มีเลขใบสำรวจ */
+    existingText: function (channel, from, to) {
+      return this._all(function (a, b, countOnly) {
+        var q = sb().from('fb_rows');
+        if (countOnly) return q.select('id', { head: true, count: 'exact' }).eq('channel', channel).gte('d', from).lte('d', to).then(function (r) { if (r.error) throw fail(r.error); return r.count; });
+        return q.select('d,br,c').eq('channel', channel).gte('d', from).lte('d', to).order('id').range(a, b).then(ok);
+      });
+    },
     existingSrc: function (channel, from, to) {
       return this._all(function (a, b, countOnly) {
         var q = sb().from('fb_rows');

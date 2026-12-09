@@ -493,6 +493,90 @@
     return { rows: rows, csat: [], stats: st };
   }
 
-  var api = { vsKind: vsKind, parseVocSummary: parseVocSummary, OWNER_OF: OWNER_OF, FS_ZONE: FS_ZONE, DEFINED_SUBS: DEFINED_SUBS, suggestSub: suggestSub, parseRaw: parseRaw, parseFb: parseFb, parseCsatSummary: parseCsatSummary, monthFromName: monthFromName, FB_CATS: FB_CATS, flagsOf: flagsOf, FLAG_LABEL: FLAG_LABEL, CAT: CAT, isNoise: isNoise, maskPii: maskPii, hasPii: hasPii, parseDT: parseDT, MAINS: [M_Q, M_S, M_O] };
+  /* ───────── รายงานคอมเมนต์ (แบบ "รายละเอียด Comment ต่างๆ" ของแดชบอร์ด) ─────────
+     ชีตละแบรนด์ (ชื่อชีต KT / FS) · คอลัมน์: ลำดับ · ประเภท · สาขา · BZM · (Owner) · วันที่ · เวลา · คะแนน · คอมเมนต์ · หัวข้อย่อย · หัวข้อหลัก
+     ไม่มีเลขใบสำรวจ → กันซ้ำด้วย วันที่ + รหัสสาขา + ข้อความ (opts.skipText = คอมเมนต์ที่มีในระบบแล้ว) · ไม่มี CSAT/NPS ในไฟล์ */
+  var SUB_MAIN = {};
+  Object.keys(CAT).forEach(function (k) { SUB_MAIN[CAT[k][0]] = CAT[k][1]; });
+  function rptHead(aoa) {
+    for (var i = 0; i < Math.min(aoa.length, 10); i++) {
+      var h = (aoa[i] || []).map(clean);
+      if (h.indexOf('ประเภท') >= 0 && h.indexOf('สาขา') >= 0 && h.indexOf('วันที่') >= 0 && (h.indexOf('คอมเมนต์') >= 0 || h.indexOf('คอมเม้นท์') >= 0)) return i;
+    }
+    return -1;
+  }
+  function rptKind(aoa) { return rptHead(aoa) >= 0; }
+  function textKey(d, code, text) { return d + '|' + code + '|' + clean(text).replace(/\s+/g, '').toLowerCase(); }
+  function rptDate(v) {
+    if (typeof v === 'string') {
+      var x = v.trim().match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2})$/);   // 30/11/26 · ปี 2 หลัก: ≤ 50 = ค.ศ. 20xx · มากกว่า = พ.ศ. 25xx
+      if (x) { var y = +x[3]; y = y <= 50 ? 2000 + y : 2500 + y - 543; v = x[1] + '/' + x[2] + '/' + y; }
+    }
+    return parseDT(v);
+  }
+  function rptTime(v) {
+    if (v == null || v === '') return '';
+    if (typeof v === 'number') { var m = Math.round((v % 1) * 1440); return pad(Math.floor(m / 60) % 24) + ':' + pad(m % 60); }
+    var x = String(v).match(/(\d{1,2})[:.](\d{2})/);
+    return x ? pad(x[1]) + ':' + x[2] : '';
+  }
+  function rptMain(sub, main) {
+    if (SUB_MAIN[sub]) return SUB_MAIN[sub];
+    var t = clean(main);
+    if (/คุณภาพ|อาหาร/.test(t)) return M_Q;
+    if (/พนักงาน|บริการ/.test(t)) return M_S;
+    return t ? M_O : '';
+  }
+  function parseVocReport(parts, opts) {
+    opts = opts || {};
+    var skip = opts.skipSrc || {}, skipText = opts.skipText || {};
+    var st = { responses: 0, cases: 0, noBrand: 0, noDate: 0, dupSrc: 0, dupText: 0, noise: 0, masked: 0, sugEmpty: 0, byBrand: { KT: 0, FS: 0, JD: 0 }, types: { 'พอใจ': 0, 'ไม่พอใจ': 0, 'ข้อเสนอแนะ': 0 }, newcat: {}, dmin: '9999', dmax: '0000' };
+    var rows = [], seen = {}, dupKey = {};
+    parts.forEach(function (part) {
+      var aoa = part.aoa, hi = rptHead(aoa); if (hi < 0) return;
+      var H = aoa[hi].map(clean), ix = function (n) { return H.indexOf(n); };
+      var C = { d: ix('วันที่'), t: ix('เวลา'), ty: ix('ประเภท'), br: ix('สาขา'), z: ix('BZM'), o: ix('Owner'), s: ix('คะแนน'),
+                c: ix('คอมเมนต์') >= 0 ? ix('คอมเมนต์') : ix('คอมเม้นท์'), sub: ix('หัวข้อย่อย'), main: ix('หัวข้อหลัก') };
+      var g = function (a, k) { return C[k] >= 0 ? a[C[k]] : null; };
+      var sheetBrand = brandOf(part.name, '');
+      for (var r = hi + 1; r < aoa.length; r++) {
+        var a = aoa[r]; if (!a) continue;
+        var text = clean(g(a, 'c')); if (!text) continue;
+        st.responses++;
+        var br = clean(g(a, 'br')), code = (br.match(/^(\d{4})/) || [])[1] || '';
+        var b = sheetBrand || vsBrandByCode(code);
+        if (!b) { st.noBrand++; continue; }
+        var dt = rptDate(g(a, 'd'));
+        if (!dt) { st.noDate++; continue; }
+        if (dt.d < st.dmin) st.dmin = dt.d; if (dt.d > st.dmax) st.dmax = dt.d;
+        var m = maskPii(text);
+        if (skipText[textKey(dt.d, code, m.text)]) { st.dupSrc++; continue; }
+        var src = 'vr|' + dt.d + '|' + code + '|' + hash(m.text.toLowerCase()), n = (seen[src] = (seen[src] || 0) + 1);
+        if (n > 1) src += '#' + n;
+        if (skip[src]) { st.dupSrc++; continue; }
+        if (m.masked) st.masked++;
+        var sv = g(a, 's'), score = sv == null || sv === '' || isNaN(+sv) ? null : +sv;
+        var ty = score != null ? (score <= 4 ? 'ไม่พอใจ' : 'พอใจ') : (clean(g(a, 'ty')) === 'ไม่พอใจ' ? 'ไม่พอใจ' : 'พอใจ');
+        var sub = clean(g(a, 'sub')), main = rptMain(sub, g(a, 'main')), extra = {};
+        if (CAT[sub]) { main = CAT[sub][1]; sub = CAT[sub][0]; }
+        if (!sub) { var g0 = suggestSub(m.text, {}); if (g0) { sub = g0.sub; main = g0.main; extra.sug = g0.sub; extra.was = ''; } }
+        else if (!SUB_MAIN[sub]) { extra.newcat = true; st.newcat[sub] = (st.newcat[sub] || 0) + 1; }
+        var noise = isNoise(text), k = b + '|' + dt.d + '|' + code + '|' + ty + '|' + m.text.toLowerCase(), dup = !!dupKey[k];
+        dupKey[k] = 1;
+        if (noise) { st.noise++; extra.noise = true; }
+        if (dup) { st.dupText++; extra.dup = true; }
+        if (m.masked) extra.masked = true;
+        var z = clean(g(a, 'z')), o = clean(g(a, 'o'));
+        if (b === 'FS') { var fz = FS_ZONE[code]; if (fz) { z = fz.z; o = fz.o; } else if (!o && OWNER_OF[normLab(z)]) o = OWNER_OF[normLab(z)]; }
+        else z = KT_LABEL[z] || KT_LABEL[person(z)] || person(z);
+        rows.push({ src_id: src, state: (noise || dup) ? 'drop' : 'staging', b: b, d: dt.d, t: rptTime(g(a, 't')) || dt.t, ty: ty, br: br, z: z, o: b === 'FS' ? o : '',
+          s: score, c: m.text, sub: sub, main: main, extra: extra, edited: false });
+        st.cases++; st.byBrand[b]++; st.types[ty]++;
+      }
+    });
+    return { rows: rows, csat: [], stats: st };
+  }
+
+  var api = { rptKind: rptKind, parseVocReport: parseVocReport, textKey: textKey, vsKind: vsKind, parseVocSummary: parseVocSummary, OWNER_OF: OWNER_OF, FS_ZONE: FS_ZONE, DEFINED_SUBS: DEFINED_SUBS, suggestSub: suggestSub, parseRaw: parseRaw, parseFb: parseFb, parseCsatSummary: parseCsatSummary, monthFromName: monthFromName, FB_CATS: FB_CATS, flagsOf: flagsOf, FLAG_LABEL: FLAG_LABEL, CAT: CAT, isNoise: isNoise, maskPii: maskPii, hasPii: hasPii, parseDT: parseDT, MAINS: [M_Q, M_S, M_O] };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else global.FBImport = api;
 })(typeof window !== 'undefined' ? window : globalThis);
