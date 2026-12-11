@@ -115,6 +115,12 @@ a{color:var(--accent);text-decoration:none}
 .btn.dgr:hover{background:var(--red);border-color:var(--red);color:#fff}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 label.lbl{display:block;font-size:12.5px;font-weight:700;color:var(--text2);margin-bottom:6px}
+label.lbl.rl-lbl{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rl-sync{all:unset;cursor:pointer;font-size:11.5px;font-weight:700;color:var(--accent);padding:2px 8px;border-radius:7px;min-height:24px;display:inline-flex;align-items:center}
+.rl-sync:hover{background:var(--accent-light,#FDEBEC)}
+.rl-sync:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.rl-sync.ld{opacity:.55;cursor:progress}
+#rlSyncAt{font-style:normal;font-size:11px;font-weight:600;color:var(--text3)}
 .inp,select.inp,textarea.inp{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text);transition:.15s}
 .inp:focus{outline:none;border-color:var(--accent);box-shadow:var(--ring)}
 textarea.inp{resize:vertical;min-height:64px;line-height:1.5}
@@ -2283,6 +2289,53 @@ const Roster = {
       .then(ok=>{ self._p=null; return ok; });
     return this._p;
   },
+  /* ดึงรายชื่อใหม่เฉพาะสาขาที่กำลังตรวจ — ข้อมูลไม่กี่สิบแถว เบากว่าดึงทั้งระบบมาก
+     รายชื่อทั้งหมดแคชไว้ 6 ชม. คนที่เพิ่งเพิ่มในระบบ Training วันนี้จึงไม่ขึ้นในฟอร์ม
+     ตอนนี้ดึงของสาขานั้นใหม่ทุกครั้งที่เลือกสาขา (ห่างกันอย่างน้อย 5 นาที) และกดปุ่มดึงเองได้ */
+  _bt:{}, _bp:{},
+  refreshBranch(branch, force){
+    const code=this.codeOf(branch); if(!code) return Promise.resolve(false);
+    if(this._bp[code]) return this._bp[code];
+    if(!force && Date.now()-(this._bt[code]||0) < 5*60*1000) return Promise.resolve(true);
+    const c=this.client(); if(!c) return Promise.resolve(false);
+    const self=this;
+    this._bp[code]=c.auth.getSession().then(s=>{
+      if(s && s.data && s.data.session) return null;
+      return c.auth.signInAnonymously().then(r=>{ if(r && r.error) throw r.error; });
+    }).then(()=>c.from('employees').select('branch_id,name,position,position_group,start_date,status').eq('status','active').eq('branch_id',code))
+      .then(r=>{
+        if(r.error) throw r.error;
+        const mine=(r.data||[]).map(e=>({b:String(e.branch_id||''), n:self.clean(e.name), p:e.position||'', s:e.start_date||'', r:self.role(e.position,e.position_group)})).filter(e=>e.n);
+        self.list=self.list.filter(e=>e.b!==code).concat(mine);
+        self._bt[code]=Date.now();
+        try{ localStorage.setItem(self.LS, JSON.stringify({t:self.t, d:self.list})); }catch(e){}
+        self.repaint(branch);
+        return true;
+      }).catch(e=>{ console.warn('roster branch', e); return false; })
+      .then(ok=>{ delete self._bp[code]; return ok; });
+    return this._bp[code];
+  },
+  /* อัปเดตตัวเลือกกับข้อความในช่องชื่อโดยไม่วาดฟอร์มใหม่ (ไม่ให้เคอร์เซอร์หลุดตอนพิมพ์อยู่) */
+  repaint(branch){
+    try{ this.paintDL(branch); }catch(e){}
+    document.querySelectorAll('input[list^="rl-"]').forEach(i=>{
+      const r=i.getAttribute('list').slice(3), n=this.of(branch, r).length, ph=i.getAttribute('placeholder')||'';
+      if(!ph) return;
+      const base=ph.split(' · เลือกจากรายชื่อ')[0].split(' (พิมพ์เอง')[0].split(' (เลือกสาขาก่อน')[0];
+      i.setAttribute('placeholder', this.ph(branch, r, base));
+    });
+    const st=document.getElementById('rlSyncAt');
+    if(st){ const t=this._bt[this.codeOf(branch)]; st.textContent=t? 'อัปเดต '+new Date(t).toTimeString().slice(0,5) : ''; }
+  },
+  sync(btn){
+    const b=Form.s && Form.s.branch;
+    if(!this.codeOf(b)){ App.toast('เลือกสาขาก่อน'); return; }
+    if(btn){ btn.disabled=true; btn.classList.add('ld'); }
+    this.refreshBranch(b, true).then(ok=>{
+      if(btn){ btn.disabled=false; btn.classList.remove('ld'); }
+      App.toast(ok ? 'ดึงรายชื่อจากระบบ Training แล้ว · '+this.of(b,'all').length+' คน' : 'ดึงรายชื่อไม่สำเร็จ · ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง (ยังพิมพ์ชื่อเองได้)');
+    });
+  },
   of(branch, role){
     const code=this.codeOf(branch); if(!code) return [];
     /* ครัวกับบริการสลับกันได้ (คนครัวถูกตรวจในแถวบริการ หรือกลับกัน) — กลุ่มของแถวนั้นขึ้นก่อน แล้วค่อยตามด้วยอีกกลุ่ม
@@ -4418,7 +4471,7 @@ const Form = {
             <select class="inp" onchange="Form.set('trainer',this.value)">
               ${[...new Set([...M.trainers(),s.trainer].filter(Boolean))].map(t=>`<option ${t===s.trainer?'selected':''}>${esc(t)}</option>`).join('')}
             </select></div>
-          ${sta?`<div class="fld"><label class="lbl">${QSC.on()?'ผู้รับการตรวจ':'Duty Manager'}</label>
+          ${sta?`<div class="fld"><label class="lbl rl-lbl"><span>${QSC.on()?'ผู้รับการตรวจ':'Duty Manager'}</span>${Roster.codeOf(s.branch)?`<button type="button" class="rl-sync" onclick="Roster.sync(this)" title="ดึงรายชื่อพนักงานสาขานี้จากระบบ Training ล่าสุด">↻ ดึงรายชื่อล่าสุด</button><em id="rlSyncAt">${Roster._bt[Roster.codeOf(s.branch)]?'อัปเดต '+new Date(Roster._bt[Roster.codeOf(s.branch)]).toTimeString().slice(0,5):''}</em>`:''}</label>
             <input class="inp" list="rl-mgr" autocomplete="off" ${QSC.on()?'aria-label="ผู้รับการตรวจ"':`placeholder="${attr(Roster.ph(s.branch,'mgr','ชื่อผู้จัดการกะที่อยู่ในร้าน'))}"`} value="${attr(s.dutyManager||'')}" oninput="Form.staDuty(this.value,event)"></div>`:''}
         </div>
         ${QSC.on()?`<div class="fld" style="margin-top:14px"><label class="lbl">ตำแหน่งที่ตรวจ</label><div class="qgps">
@@ -4500,6 +4553,7 @@ const Form = {
     const host=document.getElementById('v-'+(t==='FQA'?'fqa':t==='FSQ'?'fsq':t==='STA'?'sta':'visit'));
     host.innerHTML = this.header() + (t==='FQA'?this.fqaBody():t==='FSQ'?this.fsqBody():t==='STA'?this.staBody():this.visitBody());
     try{ Roster.paintDL(this.s && this.s.branch); }catch(e){}
+    if(t==='STA' && this.s && this.s.branch) Roster.refreshBranch(this.s.branch);
     this.persist();
   },
 
