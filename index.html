@@ -9783,6 +9783,13 @@ function _resetIdleTimer() {
   if (_idleTimer) clearTimeout(_idleTimer);
   _idleTimer = setTimeout(function(){
     if (!_hubSessId()) return;       // ไม่ได้ login อยู่ → ไม่ทำอะไร
+    /* แท็บ Hub นิ่ง แต่ผู้ใช้ยังใช้ระบบอื่นอยู่ในอีกแท็บ (Training ต่ออายุ fab_session ระหว่างใช้งาน)
+       → อย่าเพิ่งออก ไม่งั้น logout() ลบ session กลาง ระบบที่กำลังใช้อยู่เด้งหน้าล็อกอินไปด้วย */
+    try {
+      var _s = JSON.parse(localStorage.getItem(FAB_SESSION_KEY) || 'null');
+      var _age = _s && _s.loggedInAt ? Date.now() - new Date(_s.loggedInAt).getTime() : Infinity;
+      if (_age < HUB_IDLE_MS) { _resetIdleTimer(); return; }
+    } catch (e) {}
     logout();
     try { showError('ออกจากระบบอัตโนมัติ — ไม่ได้ใช้งานนานเกิน 30 นาที'); } catch(e){}
   }, HUB_IDLE_MS);
