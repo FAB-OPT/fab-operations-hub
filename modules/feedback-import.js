@@ -288,6 +288,23 @@
     return { code: String(best.b.code), name: best.b.name, score: Math.round(best.v * 100) / 100, how: best.v === 1 ? 'ตรงทะเบียน' : 'ใกล้เคียง ' + Math.round(best.v * 100) + '%',
       auto: sure && best.v >= 0.8, pick: sure && best.v >= 0.6 };
   }
+  /* ทะเบียนฮับไม่มีสาขา Santa Fe FS → ชื่อสาขา FS เอาจากเคสที่ลงระบบแล้ว ("8036 ยูเนียนมอลล์") ชื่อที่ใช้บ่อยสุดต่อรหัส */
+  function branchNamesFromRows(brs) {
+    var cnt = {}, out = {};
+    (brs || []).forEach(function (s) {
+      var m = String(s || '').match(/^(\d{4})\s+(.+)$/); if (!m) return;
+      var n = clean(m[2]); (cnt[m[1]] = cnt[m[1]] || {})[n] = (cnt[m[1]][n] || 0) + 1;
+    });
+    Object.keys(cnt).forEach(function (c) { var best = '', bn = 0; for (var n in cnt[c]) if (cnt[c][n] > bn) { best = n; bn = cnt[c][n]; } out[c] = best; });
+    return out;
+  }
+  /* รายชื่อสาขา FS = รหัสในตาราง Business Zone + รหัส 8xxx ที่เคยพบในข้อมูล → {code, name, brand, z (BZM), o (Owner)} */
+  function fsList(names) {
+    names = names || {}; var codes = {};
+    Object.keys(FS_ZONE).forEach(function (c) { codes[c] = 1; });
+    Object.keys(names).forEach(function (c) { if (/^8\d{3}$/.test(c)) codes[c] = 1; });
+    return Object.keys(codes).sort().map(function (c) { var f = FS_ZONE[c] || {}; return { code: c, name: names[c] || '', brand: 'FS', z: f.z || '', o: f.o || '' }; });
+  }
   /* เดือนจากชื่อชีต เช่น "Nov 26" → 2026-11 (ชีตชื่อเดือนอย่างเดียว = ไม่รู้ปี → ว่าง) */
   var MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
   function monthFromSheet(name) {
@@ -674,6 +691,6 @@
     return aoa;
   }
 
-  var api = { sheetAoa: sheetAoa, rptKind: rptKind, parseVocReport: parseVocReport, textKey: textKey, vsKind: vsKind, parseVocSummary: parseVocSummary, OWNER_OF: OWNER_OF, FS_ZONE: FS_ZONE, DEFINED_SUBS: DEFINED_SUBS, suggestSub: suggestSub, parseRaw: parseRaw, parseFb: parseFb, parseCsatSummary: parseCsatSummary, monthFromName: monthFromName, monthFromSheet: monthFromSheet, matchBranchName: matchBranchName, suggestBranch: suggestBranch, branchKey: branchKey, FB_CATS: FB_CATS, flagsOf: flagsOf, FLAG_LABEL: FLAG_LABEL, CAT: CAT, isNoise: isNoise, maskPii: maskPii, hasPii: hasPii, parseDT: parseDT, MAINS: [M_Q, M_S, M_O] };
+  var api = { sheetAoa: sheetAoa, rptKind: rptKind, parseVocReport: parseVocReport, textKey: textKey, vsKind: vsKind, parseVocSummary: parseVocSummary, OWNER_OF: OWNER_OF, FS_ZONE: FS_ZONE, DEFINED_SUBS: DEFINED_SUBS, suggestSub: suggestSub, parseRaw: parseRaw, parseFb: parseFb, parseCsatSummary: parseCsatSummary, monthFromName: monthFromName, monthFromSheet: monthFromSheet, matchBranchName: matchBranchName, suggestBranch: suggestBranch, branchKey: branchKey, branchNamesFromRows: branchNamesFromRows, fsList: fsList, FB_CATS: FB_CATS, flagsOf: flagsOf, FLAG_LABEL: FLAG_LABEL, CAT: CAT, isNoise: isNoise, maskPii: maskPii, hasPii: hasPii, parseDT: parseDT, MAINS: [M_Q, M_S, M_O] };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else global.FBImport = api;
 })(typeof window !== 'undefined' ? window : globalThis);

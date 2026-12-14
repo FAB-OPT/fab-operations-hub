@@ -349,8 +349,8 @@ table.cov{border-collapse:separate;border-spacing:0;width:100%;min-width:760px;f
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.53.0/dist/umd/supabase.js"></script>
 <script src="hub-docstore.js?v=20261006b"></script>
-<script src="feedback-store.js?v=20261214a"></script>
-<script src="feedback-import.js?v=20261214e"></script>
+<script src="feedback-store.js?v=20261214f"></script>
+<script src="feedback-import.js?v=20261214f"></script>
 <script>
 "use strict";
 const {Hub, Cfg, Branches} = HubMod;
@@ -868,7 +868,8 @@ async function importFile(file, hold) {
     busy(false); return previewCsat(file.name, r);
   }
   /* ฟอร์มใหม่ไม่มีรหัสสาขา → หารหัสจากชื่อสาขาในทะเบียนฮับ (ซานตาเฟ่ KT) · เดือนจากชื่อไฟล์ "11.69" หรือชื่อชีต "Nov 26" */
-  const ktReg = (() => { try { return HubMod.Branches.list().filter(b => b.brand === "santafe").map(b => ({code: b.code, name: b.name})); } catch (e) { return []; } })();
+  if (kind === "facebook") await loadFsNames();
+  const ktReg = brList();
   const parse = skip => kind === "facebook" ? I.parseFb(aoa, branchAoa, {skipSrc: skip, bzmMap: bzmMap(), month: I.monthFromName(file.name) || I.monthFromSheet(fbSheet), branchCode: n => { const g = I.suggestBranch(n, ktReg, brLearn()); return g && g.auto ? g.code : ""; }})
     : kind === "vocsum" ? I.parseVocSummary(vsParts, {skipSrc: skip})
     : kind === "vocrpt" ? I.parseVocReport(vsParts, {skipSrc: skip, skipText: skip ? skipText : {}}) : I.parseRaw(aoa, {skipSrc: skip});
@@ -1597,30 +1598,46 @@ function brLearnSet(name, code) {
   const m = brLearn(); if (code) m[k] = code; else delete m[k];
   try { localStorage.setItem("fbBrLearn", JSON.stringify(m)); } catch (e) {}
 }
-function ktList() { try { return HubMod.Branches.list().filter(b => b.brand === "santafe"); } catch (e) { return []; } }
+function ktList() { try { return HubMod.Branches.list().filter(b => b.brand === "santafe").map(b => ({code: b.code, name: b.name, brand: "KT"})); } catch (e) { return []; } }
+/* สาขา FS: ทะเบียนฮับไม่มี → รหัสจากตาราง Business Zone + ชื่อจากเคสที่ลงระบบแล้ว (FBStore.fsNames จำไว้ 7 วัน) */
+let FS_NAMES = null;
+function loadFsNames() { return FS_NAMES ? Promise.resolve(FS_NAMES) : FBStore.fsNames().catch(() => ({})).then(m => (FS_NAMES = m || {})); }
+function brList() { return ktList().concat(I.fsList(FS_NAMES || {})); }
+function brOf(code) { return brList().find(b => b.code === code) || null; }
+function brLabel(b) { return b.brand === "FS" ? `${b.code} ${b.name || "(ไม่มีชื่อในข้อมูลเดิม)"}${b.o ? " · " + b.o : ""}` : `${b.code} ${b.name}`; }
+function brOptions(list) {
+  const g = k => list.filter(b => b.brand === k).map(b => `<option value="${esc(b.code)}">${esc(brLabel(b))}</option>`).join("");
+  return `<optgroup label="Santa Fe KT">${g("KT")}</optgroup><optgroup label="Santa Fe FS">${g("FS")}</optgroup>`;
+}
+/* ค่าที่ต้องเขียนเมื่อเลือกสาขา: ชื่อตามทะเบียน · KT = BZM ตามทะเบียน · FS = BZM + Owner ตามตาราง Business Zone */
+function brPatch(b, cur) {
+  return b.brand === "FS" ? {br: (b.code + " " + (b.name || "")).trim(), z: b.z || "", o: b.o || ""}
+    : {br: b.code + " " + b.name, z: zoneOf(b.code) || (cur && cur.z) || "", o: ""};
+}
 /* ชื่อสาขาตามไฟล์ของแถวนี้ ('' = ไฟล์มีรหัสมาเอง) */
 function brFileName(r) { const ex = r.extra || {}; return ex.brInFile || (!branchCode(r) && String(r.br || "").trim()) || ""; }
 function brGroups() {
   if (!isFb() || !S.rows) return [];
   const g = {};
   S.rows.forEach(r => {
-    if (r.b !== "KT" || r.state === "live") return;
+    if ((r.b !== "KT" && r.b !== "FS") || r.state === "live") return;
     const ex = r.extra || {}, code = branchCode(r);
     if (code && !ex.brInFile && !ex.codeFrom) return;          // รหัสมาจากไฟล์ ไม่ต้องจับคู่
     const key = brFileName(r) || r.br;
-    const x = g[key] || (g[key] = {key, file: !!brFileName(r), ids: [], code, z: r.z, mixed: false});
-    x.ids.push(r.id); if (x.code !== code) x.mixed = true;
+    const x = g[key] || (g[key] = {key, file: !!brFileName(r), ids: [], code, z: r.z, mixed: false, brands: new Set()});
+    x.ids.push(r.id); x.brands.add(r.b); if (x.code !== code) x.mixed = true;
   });
   return Object.values(g);
 }
 function brMatchBtn() {
   const b = $("#bBrMatch"); if (!b) return;
   const L = locked() ? [] : brGroups(), miss = L.filter(x => !x.code).length;
-  b.classList.toggle("hide", !L.length || !ktList().length);
+  b.classList.toggle("hide", !L.length || !brList().length);
   b.textContent = miss ? `จับคู่สาขา · ยังไม่จับคู่ ${fmt(miss)}` : "ตรวจการจับคู่สาขา";
 }
-function brMatchDialog() {
-  const list = ktList(), learned = brLearn();
+async function brMatchDialog() {
+  if (!FS_NAMES) { busy(true, "กำลังโหลดรายชื่อสาขา FS…"); await loadFsNames(); busy(false); }
+  const list = brList(), learned = brLearn();
   const L = brGroups().map(x => {
     const s = x.file ? I.suggestBranch(x.key, list, learned) : null;
     const sel = x.code && !x.mixed ? x.code : (s && s.pick ? s.code : "");
@@ -1628,7 +1645,7 @@ function brMatchDialog() {
     return Object.assign(x, {sel, how});
   }).sort((a, b) => (!!a.code - !!b.code) || b.ids.length - a.ids.length);
   if (!L.length) return toast("ไม่มีสาขาให้จับคู่");
-  const opts = list.map(b => `<option value="${esc(b.code)}">${esc(b.code + " " + b.name)}</option>`).join("");
+  const opts = brOptions(list);
   const body = document.createElement("div");
   body.innerHTML = `<div class="note" style="margin-bottom:8px">ไฟล์ไม่มีรหัสสาขา · ระบบเลือกสาขาตามทะเบียนฮับที่ชื่อใกล้ที่สุดไว้ให้ ตรวจแล้วแก้ได้ · บันทึกแล้วใช้กับทุกเคสของชื่อนั้น และจำไว้ใช้ตอนนำเข้าครั้งต่อไป</div>
     <div class="bm-list">${L.map((x, i) => `<div class="bm-row"><div class="bm-name"><b>${esc(x.key)}</b> <span class="muted">${fmt(x.ids.length)} เคส · ${esc(x.how)}</span></div>
@@ -1642,14 +1659,16 @@ function brMatchDialog() {
       if (!x.mixed && c === x.code) return;
       if (!c && !x.file) return;                                   // ไม่มีชื่อตามไฟล์ให้ถอยกลับ
       const b = list.find(y => y.code === c);
-      jobs.push({x, patch: c ? {br: c + " " + b.name, z: zoneOf(c) || x.z || ""} : {br: x.key}});
+      jobs.push({x, brand: b ? b.brand : "", patch: b ? brPatch(b, x) : {br: x.key}});
     });
     if (!jobs.length) { toast("ไม่มีอะไรเปลี่ยน"); brMatchBtn(); return; }
     busy(true, "กำลังบันทึกสาขา…", 0);
     try {
       for (let i = 0; i < jobs.length; i++) {
-        const {x, patch} = jobs[i]; await FBStore.setRows(S.cur.id, x.ids, patch);
-        const set = new Set(x.ids); S.rows.forEach(r => { if (set.has(r.id)) { Object.assign(r, patch); r.edited = true; calc(r); } });
+        const {x, brand, patch} = jobs[i];
+        if (brand && [...x.brands].some(v => v !== brand)) await FBStore.setBrand(S.cur.id, x.ids, brand);   // KT <-> FS
+        await FBStore.setRows(S.cur.id, x.ids, patch);
+        const set = new Set(x.ids); S.rows.forEach(r => { if (set.has(r.id)) { Object.assign(r, patch); if (brand) r.b = brand; r.edited = true; calc(r); } });
         busy(true, "กำลังบันทึกสาขา…", (i + 1) / jobs.length);
       }
     } catch (e) { busy(false); toast("บันทึกไม่สำเร็จ: " + (e.message || e)); return false; }
@@ -1660,11 +1679,11 @@ function brMatchDialog() {
 /* ช่องสาขาในหน้าต่างแก้ไข: KT เลือกจากทะเบียนฮับ (สาขาที่เปิดอยู่) · ชื่อในไฟล์ที่ไม่ตรงทะเบียนเป็นตัวเลือกแรก
    FS / เจ๊แดง: ทะเบียนฮับไม่มีสาขา → พิมพ์เอง */
 function branchField(r) {
-  const list = r.b === "KT" ? (() => { try { return HubMod.Branches.list().filter(b => b.brand === "santafe"); } catch (e) { return []; } })() : [];
+  const list = r.b === "KT" || r.b === "FS" ? brList() : [];
   if (!list.length) return `<input id="eBr" value="${esc(r.br)}">`;
-  const code = branchCode(r), hit = list.find(b => b.code === code);
+  const code = branchCode(r), hit = list.find(b => b.code === code && b.brand === r.b);
   const cur = String(r.br || "").trim();
-  return `<select id="eBr">${hit ? "" : `<option value="${esc(cur)}" selected>${cur ? "ตามไฟล์: " + esc(cur) : "(ยังไม่เลือกสาขา)"}</option>`}${list.map(b => { const v = b.code + " " + b.name; return `<option value="${esc(v)}"${hit && b.code === code ? " selected" : ""}>${esc(v)}</option>`; }).join("")}</select>`;
+  return `<select id="eBr">${hit ? "" : `<option value="" data-keep="1">${cur ? "ตามไฟล์: " + esc(cur) : "(ยังไม่เลือกสาขา)"}</option>`}${brOptions(list)}</select>`;
 }
 function editRow(r) {
   if (!r) return;
@@ -1692,7 +1711,10 @@ function editRow(r) {
   };
   const btns = ro ? (fb ? [{text: "บันทึกวันที่", fn: async () => { if (await saveDate()) { calc(r); renderRows(); toast("บันทึกแล้ว"); } }}] : []) : [{text: "บันทึก", fn: async () => {
     await saveDate();
-    const patch = {state: $("#eSt", body).value, ty: $("#eTy", body).value, br: $("#eBr", body).value.trim(), z: $("#eZ", body).value.trim(), o: $("#eO", body).value.trim(), sub: $("#eSub", body).value, c: $("#eC", body).value.trim()};
+    const brEl = $("#eBr", body), pick = brEl.tagName === "SELECT" && brEl.value ? brOf(brEl.value) : null;
+    const brVal = brEl.tagName === "SELECT" ? (pick ? brPatch(pick).br : r.br) : brEl.value.trim();
+    const patch = {state: $("#eSt", body).value, ty: $("#eTy", body).value, br: brVal, z: $("#eZ", body).value.trim(), o: $("#eO", body).value.trim(), sub: $("#eSub", body).value, c: $("#eC", body).value.trim()};
+    if (pick && pick.brand !== r.b) { await FBStore.setBrand(S.cur.id, [r.id], pick.brand); r.b = pick.brand; }
     patch.main = patch.sub ? (S.subMain[patch.sub] || (patch.sub === r.sub ? r.main : "")) : "";
     await FBStore.setRows(S.cur.id, [r.id], patch);
     const fileBr = brFileName(r), nc = (patch.br.match(/^(\d{4})\s/) || [])[1];
@@ -1703,7 +1725,10 @@ function editRow(r) {
   $("#eSt", body).value = r.state === "live" ? "staging" : r.state; $("#eTy", body).value = r.ty; $("#eSub", body).value = r.sub;
   /* เลือกสาขาใหม่ → BZM ตามทะเบียนของสาขานั้น */
   const brSel = $("#eBr", body);
-  if (brSel.tagName === "SELECT") brSel.onchange = () => { const c = (brSel.value.match(/^(\d{4})\s/) || [])[1], z = c && zoneOf(c); if (z) $("#eZ", body).value = z; };
+  if (brSel.tagName === "SELECT") {
+    const hit = brList().find(b => b.code === branchCode(r) && b.brand === r.b); if (hit) brSel.value = hit.code;
+    brSel.onchange = () => { const b = brOf(brSel.value); if (!b) return; const p = brPatch(b, {z: $("#eZ", body).value}); $("#eZ", body).value = p.z; $("#eO", body).value = p.o; };
+  }
   if (ro) body.querySelectorAll("input,select,textarea").forEach(x => { if (!(fb && x.id === "eD")) x.disabled = true; });
 }
 

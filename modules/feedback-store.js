@@ -164,6 +164,31 @@
         return x;
       });
     },
+    /* เปลี่ยนแบรนด์ KT <-> FS ในชุดรอตรวจ — ดู supabase/feedback-row-brand.sql (ยังไม่รัน SQL = แจ้งให้รันก่อน) */
+    setBrand: function (batchId, ids, b) {
+      return sb().rpc('fb_rows_brand', { p_batch: batchId, p_ids: ids, p_b: b }).then(function (r) {
+        if (r.error) {
+          var m = String(r.error.message || r.error);
+          throw new Error(/fb_rows_brand|schema cache|PGRST202/i.test(m + (r.error.code || '')) ? 'ระบบยังไม่รองรับการเปลี่ยนแบรนด์ (ต้องรัน supabase/feedback-row-brand.sql ก่อน)' : m);
+        }
+        var x = r.data; if (!x || !x.ok) throw new Error((x && x.error) || 'เปลี่ยนแบรนด์ไม่สำเร็จ');
+        return x.n;
+      });
+    },
+    /* ชื่อสาขา Santa Fe FS จากเคสที่ลงระบบแล้ว (ทะเบียนฮับไม่มี FS) · อ่านแค่คอลัมน์ br · จำไว้ในเครื่อง 7 วัน */
+    fsNames: function () {
+      var K = 'fbFsNames_v1';
+      try { var c = JSON.parse(localStorage.getItem(K) || 'null'); if (c && c.map && Date.now() - c.at < 7 * 864e5) return Promise.resolve(c.map); } catch (e) {}
+      return this._all(function (from, to, countOnly) {
+        var q = sb().from('fb_rows');
+        if (countOnly) return q.select('id', { head: true, count: 'exact' }).eq('b', 'FS').eq('state', 'live').then(function (r) { if (r.error) throw fail(r.error); return r.count; });
+        return q.select('br').eq('b', 'FS').eq('state', 'live').order('id').range(from, to).then(ok);
+      }).then(function (rows) {
+        var map = global.FBImport ? global.FBImport.branchNamesFromRows(rows.map(function (r) { return r.br; })) : {};
+        try { localStorage.setItem(K, JSON.stringify({ at: Date.now(), map: map })); } catch (e) {}
+        return map;
+      });
+    },
     setExtra: function (rowId, extra, by) {
       return sb().rpc('fb_row_extra', { p_id: rowId, p_extra: extra, p_by: by || '' }).then(ok).then(function (r) { if (!r.ok) throw new Error(r.error); return r; });
     },
