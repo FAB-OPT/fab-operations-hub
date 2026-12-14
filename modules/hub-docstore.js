@@ -212,9 +212,12 @@
     return (p.roles || []).indexOf(role) >= 0;
   }
 
-  /* ───────── ที่เก็บเอกสาร ───────── */
-  function Store(app) {
+  /* ───────── ที่เก็บเอกสาร ─────────
+     opts.mirror === false = Supabase อย่างเดียว: ไม่ส่งสำเนาลงชีต และไม่ถอยไปใช้ชีตเมื่อต่อ Supabase ไม่ได้ */
+  var OFFLINE_MSG = 'ต่อฐานข้อมูลไม่ได้ ยังไม่ได้บันทึก';
+  function Store(app, opts) {
     this.app = app;
+    this.mirror = !(opts && opts.mirror === false);
     this.key = 'hubmod_docs_' + app + '_v1';
     this.docs = {};          // { col: { id: data } }
     this.sig = '';
@@ -247,6 +250,7 @@
   Store.prototype.refresh = function (force) {
     var self = this, app = this.app, commit = null;
     return SB.mode().then(function (sb) {
+      if (!sb && !self.mirror) throw new Error(OFFLINE_MSG);
       if (!sb) return fetch(SCRIPT_URL + '?action=mod-docs&app=' + encodeURIComponent(app) + '&_=' + Date.now()).then(function (r) { return r.json(); });
       var chk = _sync ? _sync.check('mod:' + app, ['hub_docs:' + app]) : Promise.resolve({ go: true, commit: function () {} });
       return chk.then(function (c) {
@@ -289,12 +293,13 @@
   Store.prototype._send = function (type, col, id, data, expect) {
     var self = this, app = this.app, by = Hub.fullName();
     return SB.mode().then(function (sb) {
+      if (!sb && !self.mirror) throw new Error(OFFLINE_MSG);
       if (!sb) return self._post({ type: type, col: col, id: id, data: data, expect: expect || null });
       var job = type === 'mod-delete'
         ? SB.rpc('mod_delete', { p_app: app, p_col: col, p_id: id, p_expect: expect || null, p_by: by })
         : SB.rpc('mod_save', { p_app: app, p_col: col, p_id: id, p_data: data, p_merge: type === 'mod-update', p_by: by, p_expect: expect || null });
       return job.then(function (res) {
-        if (res && res.ok) {
+        if (res && res.ok && self.mirror) {
           var copy = type === 'mod-delete' ? { type: 'mod-delete', col: col, id: id, data: null, expect: null }
             : { type: 'mod-save', col: col, id: id, data: res.doc && res.doc.data, expect: null };
           if (type === 'mod-delete' || copy.data) self._post(copy).catch(function () {});
@@ -326,6 +331,66 @@
     return this._post({ type: 'upload-mod-photo', base64: dataUrl, filename: name }).then(function (res) {
       if (!res || !res.ok || !res.url) throw new Error('อัปโหลดรูปไม่สำเร็จ' + (res && res.error ? ' (' + res.error + ')' : ''));
       return res.url;
+    });
+  };
+  Store.prototype.rpc = function (fn, args) { return SB.rpc(fn, args); };
+  /* ไฟล์แบบฟอร์ม (PDF / Excel) เก็บใน Drive ผ่าน Apps Script · คืน fileId */
+  Store.prototype.uploadFile = function (file) {
+    var self = this;
+    return new Promise(function (res, rej) {
+      var fr = new FileReader();
+      fr.onerror = function () { rej(new Error('อ่านไฟล์ไม่ได้')); };
+      fr.onload = function () { res(fr.result); };
+      fr.readAsDataURL(file);
+    }).then(function (dataUrl) {
+      var ext = (/\.([A-Za-z0-9]{1,5})$/.exec(file.name || '') || [])[1] || '';
+      var name = self.app + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + (ext ? '.' + ext.toLowerCase() : '');
+      return self._post({ type: 'upload-mod-file', base64: dataUrl, filename: name });
+    }).then(function (res) {
+      if (!res || !res.ok || !res.id) throw new Error('อัปโหลดไฟล์ไม่สำเร็จ' + (res && res.error ? ' (' + res.error + ')' : ''));
+      return res.id;
+    });
+  };
+  /* ไฟล์ใน Drive ไม่เปลี่ยนตาม id (แก้ฟอร์ม = อัปไฟล์ใหม่ได้ id ใหม่) จึงเก็บแคชในเครื่องได้ถาวร */
+  function filesDb() {
+    return new Promise(function (res, rej) {
+      if (!global.indexedDB) return rej(new Error('no indexedDB'));
+      var rq = global.indexedDB.open('hubmod_files', 1);
+      rq.onupgradeneeded = function () { rq.result.createObjectStore('files'); };
+      rq.onsuccess = function () { res(rq.result); };
+      rq.onerror = function () { rej(rq.error); };
+    });
+  }
+  function filesGet(id) {
+    return filesDb().then(function (db) {
+      return new Promise(function (res) {
+        var rq = db.transaction('files', 'readonly').objectStore('files').get(id);
+        rq.onsuccess = function () { res(rq.result || null); };
+        rq.onerror = function () { res(null); };
+      });
+    }).catch(function () { return null; });
+  }
+  function filesPut(id, bytes) {
+    return filesDb().then(function (db) {
+      return new Promise(function (res) {
+        var tx = db.transaction('files', 'readwrite');
+        tx.objectStore('files').put(bytes, id);
+        tx.oncomplete = function () { res(); }; tx.onerror = function () { res(); };
+      });
+    }).catch(function () {});
+  }
+  Store.prototype.fetchFile = function (fileId) {
+    var app = this.app;
+    return filesGet(fileId).then(function (hit) {
+      if (hit) return new Uint8Array(hit);
+      return fetch(SCRIPT_URL + '?action=mod-file&app=' + encodeURIComponent(app) + '&id=' + encodeURIComponent(fileId))
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+          if (!res || !res.ok || !res.base64) throw new Error('โหลดไฟล์ไม่สำเร็จ' + (res && res.error ? ' (' + res.error + ')' : ''));
+          var bin = atob(res.base64), u8 = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+          return filesPut(fileId, u8.buffer.slice(0)).then(function () { return u8; });
+        });
     });
   };
   /* ดึงใหม่เป็นระยะเฉพาะตอนเปิดหน้าอยู่ + ทันทีที่กลับมาที่แท็บ — แทน onSnapshot ของเดิม */
