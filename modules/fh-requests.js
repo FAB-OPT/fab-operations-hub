@@ -1811,8 +1811,18 @@ function startRequestsPolling() {
       if (document.hidden) return;
       var av = document.getElementById('adminView');
       var bv = document.getElementById('branchView');
-      if (av && av.style.display !== 'none') loadAdminRequests();
-      else if (bv && bv.style.display !== 'none') loadMyRequests();
+      var go = function(){
+        if (av && av.style.display !== 'none') return loadAdminRequests();
+        else if (bv && bv.style.display !== 'none') return loadMyRequests();
+      };
+      /* ตัวนับการเปลี่ยนแปลง (hub-sync.js): fh_requests ไม่ขยับ = ไม่ต้องดึงทั้งตาราง
+         (เดิมดึงทั้งตารางทุก 30 วินาทีต่อสาขา และทุก 5 วินาทีสำหรับแอดมิน) */
+      if (!window.HubSync) return go();
+      if (!window._fhReqSync) window._fhReqSync = HubSync.make(function(){ try { return _fhHubOn ? _fhC('fh_requests') : null; } catch (e) { return null; } });
+      window._fhReqSync.check('fhreq', ['fh_requests']).then(function(c){
+        if (!c.go) return;
+        Promise.resolve(go()).then(function(){ c.commit(); });
+      });
     }, interval);
   }, stagger);
 }

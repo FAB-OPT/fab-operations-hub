@@ -7,7 +7,8 @@
 <title>Planner OPT-TR</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.53.0/dist/umd/supabase.js"></script>
-<script src="hub-docstore.js?v=20261030a"></script>
+<script src="hub-sync.js?v=20261214a"></script>
+<script src="hub-docstore.js?v=20261214a"></script>
 <style>
 :root{--ink:#111827;--ink2:#4b5563;--ink3:#9ca3af;--line:#e5e7eb;--line2:#f1f3f6;--accent:#ff7a1a;--accent-soft:#fff3e8;--accent-ink:#c2530a;--red:#be123c;--red-soft:#fff1f2;--blue:#ff7a1a;--gold-ink:#d95f0e;--today:#fff7ed;--weekend:#fbfbfd}
 *{box-sizing:border-box}
@@ -693,9 +694,14 @@ const LOCAL_ALL_BRANDS=[{k:'jaedaeng',l:'เจ๊แดง'},{k:'santafe',l:'Sa
 const LOCAL_VISIT={'พี่จอย':LOCAL_ALL_BRANDS,'เบนซ์':LOCAL_ALL_BRANDS,'ใบชา':[{k:'yamachan',l:'ยามะจัง'},{k:'topsecret',l:'Top Secret'}]};
 const LOCAL_BRAND_LABEL=Object.fromEntries(Object.values(LOCAL_VISIT).flat().map(b=>[b.k,b.l]));
 let visitPlans=[], dbPlans=[], visitClient=null;
+let visitSync=null, visitMonth='';
 async function refreshVisit(){
   if(!visitClient) return;
   try{
+    /* แผน Visit: fqa_records ไม่ขยับ และยังเป็นเดือนเดิม = ไม่ต้องดึงใหม่ (hub-sync.js) */
+    if(!visitSync&&window.HubSync) visitSync=HubSync.make(()=>visitClient);
+    const vchk=visitSync?await visitSync.check('visit',['fqa_records']):null;
+    if(vchk&&!vchk.go&&visitMonth===mkey()) return;
     const s=`${mkey()}-01`, e=`${mkey()}-${String(nDays()).padStart(2,'0')}`;
     const r=await visitClient.from('fqa_records').select('id,brand,date,branch,data').eq('type','PLAN').eq('deleted',false).gte('date',s).lte('date',e);
     if(r.error){ $('notice').hidden=false; $('notice').textContent='โหลดแผน Visit ไม่ได้: '+r.error.message; return; }
@@ -703,6 +709,7 @@ async function refreshVisit(){
     /* แผนที่ไม่ได้ระบุผู้ตรวจ: แบรนด์ที่มีผู้ตรวจคนเดียวในทีม (Santa Fe = กาย) ให้เป็นของคนนั้น · แบรนด์ที่มีหลายคน (เจ๊แดง) ยังเป็น "ไม่ระบุ" */
     const soleOwner=b=>{ const ns=Object.keys(VISIT_OWNER).filter(n=>VISIT_OWNER[n].brand===b); return ns.length===1?ns[0]:null; };
     visitPlans=(r.data||[]).map(x=>({id:'v:'+x.id,person:x.brand==='yamachan'?yamaPerson(x.data||{}):VISIT_TRAINER[String((x.data||{}).trainer||'').trim()]||(!String((x.data||{}).trainer||'').trim()&&soleOwner(x.brand))||'ไม่ระบุ',date:x.date,month:String(x.date).slice(0,7),type:'visit',title:`${VISIT_PTYPE[(x.data||{}).ptype]||'Visit'} · ${x.branch||''}`,branch:x.branch||'',place:VISIT_BRAND[x.brand]||x.brand||'',src:'visit',brand:x.brand,ptype:(x.data||{}).ptype||'',rec:x.brand==='yamachan'?x.data:undefined}));
+    visitMonth=mkey(); if(vchk) vchk.commit();
     plans=allPlans();
     paintAll();
   }catch(err){}
@@ -1132,7 +1139,7 @@ async function start(){
     $('fLBrand').addEventListener('change',()=>syncBranchField(null));
     $('fBranch').addEventListener('change',visitTitle);
     $('fLBranch').addEventListener('input',visitTitle);
-    setInterval(()=>refreshVisit(),30000);
+    setInterval(()=>{ if(!document.hidden) refreshVisit(); },30000);
   }catch(e){
     $('notice').hidden=false; $('notice').textContent='ยังเชื่อมต่อฐานข้อมูลฮับไม่ได้ ลองรีเฟรชหน้า หรือล็อกอินฮับใหม่';
     paintAll(); return;
@@ -1152,7 +1159,11 @@ function makeDb(sb){
   const emit=()=>listeners.slice().forEach(f=>{ try{ f(); }catch(e){} });
   const who=(()=>{ try{ const s=JSON.parse(localStorage.getItem('fab_session')||'null'); return (s&&(s.nick||s.name))||''; }catch(e){ return ''; } })();
   /* ดึงครบทุกแถวเป็นหน้า ๆ ละ 1000 (ฐานข้อมูลจำกัดการดึงต่อครั้ง ถ้าไม่แบ่งหน้า แถวใหม่จะหายตอนรีเฟรช) */
-  async function refresh(){
+  /* ตัวนับการเปลี่ยนแปลง: planner_docs ไม่ขยับ = ไม่ต้องดึงทั้งตาราง (hub-sync.js) */
+  const SYNC=window.HubSync?HubSync.make(()=>sb):null;
+  async function refresh(force){
+    const chk=SYNC?await SYNC.check('pd',['planner_docs']):null;
+    if(chk&&!chk.go&&!force) return;
     let all=[], from=0;
     for(;;){
       const r=await sb.from('planner_docs').select('col,id,data').eq('deleted',false).order('col').order('id').range(from,from+999);
@@ -1161,7 +1172,7 @@ function makeDb(sb){
       if(!r.data || r.data.length<1000) break;
       from+=1000;
     }
-    const c={}; all.forEach(x=>{ (c[x.col]=c[x.col]||{})[x.id]=x.data; }); cache=c; emit();
+    const c={}; all.forEach(x=>{ (c[x.col]=c[x.col]||{})[x.id]=x.data; }); cache=c; if(chk) chk.commit(); emit();
   }
   async function write(col,id,data){ const r=await sb.from('planner_docs').upsert({col,id,data,deleted:false,updated_at:new Date().toISOString(),updated_by:who}); if(r.error) throw r.error; (cache[col]=cache[col]||{})[id]=data; emit(); }
   async function remove(col,id){ const r=await sb.from('planner_docs').update({deleted:true,updated_at:new Date().toISOString(),updated_by:who}).eq('col',col).eq('id',id); if(r.error) throw r.error; if(cache[col]) delete cache[col][id]; emit(); }
@@ -1179,7 +1190,9 @@ function makeDb(sb){
     })
   });
   refresh().catch(()=>{});
-  setInterval(()=>refresh().catch(()=>{}),20000);
+  /* เดิมดึงทุก 20 วินาทีแม้สลับไปแท็บอื่น · ตอนนี้เฉพาะตอนเปิดดูอยู่ + กลับมาที่แท็บ */
+  setInterval(()=>{ if(!document.hidden) refresh().catch(()=>{}); },20000);
+  document.addEventListener('visibilitychange',()=>{ if(!document.hidden) refresh().catch(()=>{}); });
   window.addEventListener('focus',()=>refresh().catch(()=>{}));
   return { collection, doc:path=>{ const [c,i]=path.split('/'); return docRef(c,i); } };
 }

@@ -9,7 +9,8 @@
 <!-- สร้างจาก modules/planner.html: โครงเดียวกัน แยกข้อมูล (col ขึ้นต้นด้วย b) แยกสิทธิ์ (plannerbooth) ไม่ซิงก์ Visit -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&display=swap">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.53.0/dist/umd/supabase.js"></script>
-<script src="hub-docstore.js?v=20261130a"></script>
+<script src="hub-sync.js?v=20261214a"></script>
+<script src="hub-docstore.js?v=20261214a"></script>
 <style>
 :root{--ink:#111827;--ink2:#4b5563;--ink3:#9ca3af;--line:#e5e7eb;--line2:#f1f3f6;--accent:#ff7a1a;--accent-soft:#fff3e8;--accent-ink:#c2530a;--red:#be123c;--red-soft:#fff1f2;--blue:#ff7a1a;--gold-ink:#d95f0e;--today:#fff7ed;--weekend:#fbfbfd}
 .mdesk{padding:0 14px 8px;display:flex;flex-direction:column;gap:6px}.mdesk[hidden]{display:none}.mdesk .addbtn{width:100%}
@@ -875,10 +876,16 @@ window.addEventListener('message',e=>{ if(e.origin!==location.origin||!e.data) r
 const evIdOf=k=>String(k||'').split(':')[1]||'';
 function goDesk(id,view){ if(!HubMod.boothDesk()) return toast('ทะเบียนงาน & P&L ตอนนี้เปิดให้เฉพาะแอดมิน'); try{ if(window.parent&&window.parent!==window){ window.parent.postMessage(id?{bs:'open-event',id}:{bs:'open-desk',view:view||'dash'},location.origin); return; } }catch(e){} location.href='booth.html?tab=desk'; }
 /* งานจากทะเบียนงาน & P&L (bc_docs · เจ๊แดง) → งานในปฏิทิน Plan · ไม่เก็บซ้ำ ไม่มีตัวเลขการเงิน · วันที่ไม่ติดกันแยกเป็นช่วงละงาน */
+let deskSync=null;
 async function pullDesk(client){
   try{
+    /* ทะเบียนงานไม่ขยับ = ไม่ต้องดึงใหม่ (hub-sync.js · เดิมดึงทั้งชุดทุก 6 วินาที) */
+    if(!deskSync&&window.HubSync) deskSync=HubSync.make(()=>client);
+    const dchk=deskSync?await deskSync.check('desk',['bc_docs:b/jaedang/events']):null;
+    if(dchk&&!dchk.go) return;
     const r=await client.from('bc_docs').select('id,data').eq('col','b/jaedang/events').eq('deleted',false);
     if(r.error){ if(!deskSig){ $('notice').hidden=false; $('notice').textContent='โหลดงาน Catering / Booth ไม่ได้ ลองรีเฟรชหน้า'; } return; }
+    if(dchk) dchk.commit();
     const out=[], dd=s=>Date.UTC(+s.slice(0,4),+s.slice(5,7)-1,+s.slice(8,10));
     (r.data||[]).forEach(row=>{
       const e=row.data||{}; if(e.status==='cancelled'||e.status==='tbd') return;
@@ -1968,7 +1975,11 @@ function makeDb(sb){
   const emit=()=>listeners.slice().forEach(f=>{ try{ f(); }catch(e){} });
   const who=(()=>{ try{ const s=JSON.parse(localStorage.getItem('fab_session')||'null'); return (s&&(s.nick||s.name))||''; }catch(e){ return ''; } })();
   /* ดึงครบทุกแถวเป็นหน้า ๆ ละ 1000 (ฐานข้อมูลจำกัดการดึงต่อครั้ง ถ้าไม่แบ่งหน้า แถวใหม่จะหายตอนรีเฟรช) */
-  async function refresh(){
+  /* ตัวนับการเปลี่ยนแปลง: planner_docs ไม่ขยับ = ไม่ต้องดึงทั้งชุด (hub-sync.js) */
+  const SYNC=window.HubSync?HubSync.make(()=>sb):null;
+  async function refresh(force){
+    const chk=SYNC?await SYNC.check('pdb',['planner_docs']):null;
+    if(chk&&!chk.go&&!force) return;
     let all=[], from=0;
     for(;;){
       const r=await sb.from('planner_docs').select('col,id,data').eq('deleted',false).like('col','b%').order('col').order('id').range(from,from+999);
@@ -1977,7 +1988,7 @@ function makeDb(sb){
       if(!r.data || r.data.length<1000) break;
       from+=1000;
     }
-    const c={}; all.forEach(x=>{ (c[x.col]=c[x.col]||{})[x.id]=x.data; }); cache=c; emit();
+    const c={}; all.forEach(x=>{ (c[x.col]=c[x.col]||{})[x.id]=x.data; }); cache=c; if(chk) chk.commit(); emit();
   }
   async function write(col,id,data){ const r=await sb.from('planner_docs').upsert({col,id,data,deleted:false,updated_at:new Date().toISOString(),updated_by:who}); if(r.error) throw r.error; (cache[col]=cache[col]||{})[id]=data; emit(); }
   async function remove(col,id){ const r=await sb.from('planner_docs').update({deleted:true,updated_at:new Date().toISOString(),updated_by:who}).eq('col',col).eq('id',id); if(r.error) throw r.error; if(cache[col]) delete cache[col][id]; emit(); }

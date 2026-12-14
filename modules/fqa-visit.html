@@ -1815,6 +1815,7 @@ html:is([data-brand="santafe"],[data-brand="yamachan"]) .btn.pri:hover{box-shado
 
 <!-- ตรึงรุ่นเดียวกับโมดูลอื่นของฮับ (ต้อง >= 2.43 ถึงจะมี signInAnonymously) -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.53.0/dist/umd/supabase.js"></script>
+<script src="hub-sync.js?v=20261214a"></script>
 <script>
 /* =======================================================================
    ระบบตรวจสาขา FQA / FSQ / Visit — ร้านส้มตำเจ๊แดง (FAB Group)
@@ -3366,7 +3367,8 @@ const Cloud = {
   /* ดึง+ส่ง แล้ววาดหน้าใหม่ถ้ามีการเปลี่ยน (ไม่รบกวนตอนกำลังกรอกฟอร์ม) */
   refresh(){
     if(!this.enabled() || !navigator.onLine || this.syncing) return Promise.resolve();
-    return this.pull().then(changed=>{
+    /* ตัวนับการเปลี่ยนแปลง (hub-sync.js): ใบของแบรนด์นี้ไม่ขยับ = ข้ามการดึง แต่ยังส่งของค้างในเครื่องตามปกติ */
+    return this._svCheck().then(c=>c.go ? this.pull().then(ch=>{ if(this.lastStatus!=='error') c.commit(); return ch; }) : false).then(changed=>{
       if(changed){
         if(App.view==='dash') Dash.render();
         else if(App.view==='list') Rec.render();
@@ -3375,6 +3377,12 @@ const Cloud = {
       }
       return this.flush();
     });
+  },
+  _sv: null,
+  _svCheck(){
+    if(!window.HubSync) return Promise.resolve({go:true, commit(){}});
+    if(!this._sv) this._sv=HubSync.make(()=>FqaSB.on ? FqaSB.client() : null);
+    return this._sv.check('fqa:'+Brand.cur, ['fqa_records:'+Brand.cur]);
   },
   AUTO_MS: 45000,   // ดึงข้อมูลใหม่จากเครื่องอื่นทุก 45 วินาที
   startAuto(){

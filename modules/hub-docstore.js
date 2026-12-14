@@ -242,14 +242,23 @@
       .then(function (r) { return r.json(); })
       .then(function (res) { return !!(res && res.version && String(res.version) >= MIN_BACKEND); });
   };
-  Store.prototype.refresh = function () {
-    var self = this, app = this.app;
+  /* ตัวนับการเปลี่ยนแปลง (hub-sync.js + supabase/hub-sync-versions.sql) — เอกสารของแอปนี้ไม่ขยับ = ไม่ต้องดึงทั้งก้อน */
+  var _sync = global.HubSync ? global.HubSync.make(function () { return SB.on ? SB.client() : null; }) : null;
+  Store.prototype.refresh = function (force) {
+    var self = this, app = this.app, commit = null;
     return SB.mode().then(function (sb) {
-      return sb ? SB.rpc('mod_docs', { p_app: app })
-        : fetch(SCRIPT_URL + '?action=mod-docs&app=' + encodeURIComponent(app) + '&_=' + Date.now()).then(function (r) { return r.json(); });
+      if (!sb) return fetch(SCRIPT_URL + '?action=mod-docs&app=' + encodeURIComponent(app) + '&_=' + Date.now()).then(function (r) { return r.json(); });
+      var chk = _sync ? _sync.check('mod:' + app, ['hub_docs:' + app]) : Promise.resolve({ go: true, commit: function () {} });
+      return chk.then(function (c) {
+        if (!c.go && !force) return { skip: true };
+        commit = c.commit;
+        return SB.rpc('mod_docs', { p_app: app });
+      });
     })
       .then(function (res) {
+        if (res && res.skip) return true;
         if (!res || !res.ok || !Array.isArray(res.docs)) throw new Error((res && res.error) || 'โหลดข้อมูลไม่สำเร็จ');
+        if (commit) commit();
         var next = {};
         res.docs.forEach(function (d) { (next[d.col] = next[d.col] || {})[d.id] = d.data; });
         self.docs = next;
