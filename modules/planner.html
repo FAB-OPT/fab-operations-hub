@@ -547,6 +547,7 @@ let Y=new Date().getFullYear(), M=new Date().getMonth();
 let person=null, mode='person', sel=null, mSel=null, mTab='cal', mView='list', canWrite=false, canMgr=false, editingId=null;
 /* สิทธิ์: ผู้ใช้ทั่วไปเห็นและแก้ได้เฉพาะแผนของตัวเอง · แอดมินทั้งหมด · พี่จอยเห็นทั้งหมดแต่แก้ได้เฉพาะของตัวเอง · COO เห็นทั้งหมดดูอย่างเดียว */
 const MEMBER_BY_CODE={'601183':'กาย','690201':'ฟาง','690202':'พี่หนิง','621338':'เบนซ์','690173':'ใบชา','690153':'พี่จอย'};
+const MEMBER_BY_CODE_NAMES=Object.values(MEMBER_BY_CODE);
 let owner=null, seeAll=false;
 const PERSON_ORDER=['พี่จอย','กาย','เบนซ์','ฟาง','พี่หนิง','ใบชา'];
 const personRank=n=>{ const i=PERSON_ORDER.findIndex(k=>n===k||String(n).startsWith(k+' ')); return i<0?99:i; };
@@ -554,8 +555,12 @@ const personRank=n=>{ const i=PERSON_ORDER.findIndex(k=>n===k||String(n).startsW
 /* หาว่าคนที่ล็อกอินคือใครในรายชื่อทีม — อิงตามชื่อ (ชื่อเล่น / ชื่อจริง / ชื่อต้น จากฮับ) ไม่ต้องเพิ่มรหัสในโค้ดทุกครั้งที่มีคนใหม่
    ตัดคำนำหน้า (พี่ / น้อง / คุณ) ก่อนเทียบ · ตรงทั้งคำก่อน แล้วค่อยดูชื่อที่มีต่อท้าย เช่น "ฟาง" กับ "ฟาง JD" */
 let meCode='', meNames=[];
+/* ชื่อในทีมที่แอดมินผูกกับผู้ใช้ฮับไว้ {ชื่อในทีม: รหัสฮับ} — ตั้งชื่อในทีมเองได้ ไม่ต้องตรงกับชื่อในฮับ */
+let teamCodes={}, hubUsers=[];
 const nameKey=x=>String(x||'').trim().replace(/^(คุณ|พี่|น้อง|p')\s*/i,'').trim().toLowerCase();
 function resolveOwner(){
+  const linked=meCode&&team.find(n=>String(teamCodes[n]||'')===meCode);
+  if(linked) return linked;
   const byCode=MEMBER_BY_CODE[meCode];
   if(byCode) return byCode;   /* 6 คนเดิมผูกรหัสไว้แล้ว คงชื่อเดิม (แผนเก่าบันทึกด้วยชื่อนี้) */
   const keys=meNames.map(nameKey).filter(Boolean);
@@ -579,6 +584,7 @@ async function loadBranches(){
     const res=await fetch(`${HUB_CONFIG_URL}?action=config&_=${Date.now()}`).then(r=>r.json());
     if(!res||!res.ok) return;
     const users=Array.isArray(res.users)?res.users:[];
+    hubUsers=users.filter(u=>u&&u.code).map(u=>({code:String(u.code),nick:String(u.nick||'').trim(),name:String(u.name||'').trim(),role:String(u.role||'')}));
     const bzmName=nick=>{ const n=String(nick||'').trim(); if(!n) return ''; const hit=users.find(u=>u&&u.role==='bzm'&&String(u.nick||'').trim()===n); return (hit&&String(hit.name||'').trim())||n; };
     if(Array.isArray(res.jaedaengBranches)) BRANCHES.jaedaeng=res.jaedaengBranches.filter(b=>b&&b.name).map(b=>{
       const nm=(b.manager||'').trim().replace(/^(นางสาว|นาง|นาย|น\.ส\.|ดร\.|ด\.ช\.|ด\.ญ\.)\s*/,'').trim(), nick=(b.managerNick||'').trim();
@@ -818,7 +824,9 @@ function askBox({icon='❔',title,msg='',danger=false,input=null}){
     $('askIc').classList.toggle('danger',danger);
     $('askT').textContent=title;
     $('askM').textContent=msg; $('askM').hidden=!msg;
-    $('askF').innerHTML=input?`<label class="field"><span>${esc(input.label)}</span><input id="askV" value="${esc(input.value||'')}" autocomplete="off"></label>`+(input.color?`<label class="field"><span>สีหมวด</span><input id="askC" type="color" value="${esc(input.color)}"></label>`:''):'';
+    $('askF').innerHTML=input?(input.options
+      ?`<label class="field"><span>${esc(input.label)}</span><select id="askV">${input.options.map(o=>`<option value="${esc(o.v)}" ${String(o.v)===String(input.value||'')?'selected':''}>${esc(o.l)}</option>`).join('')}</select></label>`
+      :`<label class="field"><span>${esc(input.label)}</span><input id="askV" value="${esc(input.value||'')}" autocomplete="off"></label>`)+(input.color?`<label class="field"><span>สีหมวด</span><input id="askC" type="color" value="${esc(input.color)}"></label>`:''):'';
     ok.textContent=input?'บันทึก':(danger?'ลบ':'ตกลง');
     ok.className='btn '+(danger?'solid':'pri');
     box.hidden=false;
@@ -835,7 +843,8 @@ function askBox({icon='❔',title,msg='',danger=false,input=null}){
   });
 }
 function paintMgr(){
-  const teamRows=team.map(n=>{ const c=plans.filter(p=>p.person===n).length; return `<div class="mg-row"><div class="tx">${esc(n)}<small>${c} แผน</small></div><button class="ic" data-tedit="${esc(n)}" aria-label="แก้ไขชื่อ">✎</button><button class="ic danger" data-tdel="${esc(n)}" aria-label="ลบ">✕</button></div>`; }).join('');
+  const userTxt=code=>{ const u=hubUsers.find(x=>x.code===String(code)); return u?(u.nick||u.name||u.code):'รหัส '+code; };
+  const teamRows=team.map(n=>{ const c=plans.filter(p=>p.person===n).length, lk=teamCodes[n]; return `<div class="mg-row"><div class="tx">${esc(n)}<small>${c} แผน · ${lk?'🔗 '+esc(userTxt(lk)):(MEMBER_BY_CODE_NAMES.includes(n)?'ผูกรหัสไว้แล้ว':'ยังไม่ผูกผู้ใช้ฮับ')}</small></div><button class="ic" data-tlink="${esc(n)}" aria-label="ผูกกับผู้ใช้ฮับ" title="ผูกกับผู้ใช้ฮับ">🔗</button><button class="ic" data-tedit="${esc(n)}" aria-label="แก้ไขชื่อ">✎</button><button class="ic danger" data-tdel="${esc(n)}" aria-label="ลบ">✕</button></div>`; }).join('');
   const catRows=cats.map(c=>{ const n=plans.filter(p=>p.type===c.k).length; return `<div class="mg-row"><span class="sw" style="background:${esc(c.c)}"></span><div class="tx">${esc(c.l)}<small>${n} แผน</small></div><button class="ic sm" data-cup="${esc(c.k)}" aria-label="เลื่อนขึ้น">▲</button><button class="ic sm" data-cdn="${esc(c.k)}" aria-label="เลื่อนลง">▼</button><button class="ic" data-cedit="${esc(c.k)}" aria-label="แก้ไข">✎</button><button class="ic danger" data-cdel="${esc(c.k)}" aria-label="ลบ">✕</button></div>`; }).join('');
   $('mgrBody').innerHTML=`<div class="mg-cols">
     <div class="mg-col"><div class="mg-h">ทีม <em>${team.length}</em></div>${teamRows}<button class="mini addrow" id="addTeam">+ เพิ่มสมาชิก</button></div>
@@ -881,7 +890,12 @@ async function saveOffSkip(key){ offSkip={...offSkip,[key]:true}; paintAll(); aw
 function paintAll(){ plans=allPlans(); paintHead(); paintTeam(); paintCats(); paintGrid(); paintRight(); paintStrip(); paintAgenda(); $('mob').classList.toggle('list',mView==='list'); if(!$('mgr').hidden) paintMgr(); document.body.classList.toggle('ro',!canWrite); document.body.classList.toggle('nomgr',!canMgr); }
 
 /* ───── ข้อมูล (Supabase FAB HUB · planner_docs) ───── */
-async function saveTeam(next){ team=next; await db.doc('config/team').set({members:next}); }
+async function saveTeam(next,codes){
+  team=next; const src=codes||teamCodes, keep={};
+  next.forEach(n=>{ if(src[n]) keep[n]=String(src[n]); });
+  teamCodes=keep;
+  await db.doc('config/team').set({members:next,codes:keep});
+}
 async function saveCats(next){ cats=next; await db.doc('config/cats').set({items:next}); }
 /* ป้ายวันหยุดเป็นของใครของมัน: เก็บแยกตามชื่อผู้ใช้ที่ล็อกอิน */
 /* วันหยุดนักขัตฤกษ์ของบริษัท: เอกสารเดียวใช้ร่วมกันทั้งแผนงานขายและแผนบูธ (หน้าบูธโหลดเฉพาะ col ที่ขึ้นต้นด้วย b) */
@@ -1037,18 +1051,32 @@ document.addEventListener('click',async e=>{
   if(t.closest('#fab')){ if(!canWrite) return toast('สิทธิ์ดูอย่างเดียว'); return openPlanDlg(null,`${Y}-${String(M+1).padStart(2,'0')}-${String(mSel||1).padStart(2,'0')}`); }
   if(t.closest('#addOne')||t.closest('#tabs [data-tab="team"]')){ if(!canMgr) return toast('เฉพาะแอดมินที่จัดการทีมและหมวดงานได้'); $('mgr').hidden=false; paintMgr(); return; }
   if(t.closest('#mgrX')||t.id==='mgr'){ $('mgr').hidden=true; return; }
-  if(!canMgr && t.closest('[data-tdel],[data-tedit],[data-cedit],[data-cdel],[data-cup],[data-cdn],#addTeam,#addCat')) return toast('เฉพาะแอดมินที่จัดการทีมและหมวดงานได้');
+  if(!canMgr && t.closest('[data-tdel],[data-tedit],[data-tlink],[data-cedit],[data-cdel],[data-cup],[data-cdn],#addTeam,#addCat')) return toast('เฉพาะแอดมินที่จัดการทีมและหมวดงานได้');
   const ct=t.closest('[data-cup],[data-cdn]');
   if(ct){ const up=ct.dataset.cup!==undefined; const k=ct.dataset.cup||ct.dataset.cdn; const i=cats.findIndex(x=>x.k===k); const j=up?i-1:i+1; if(i<0||j<0||j>=cats.length) return; const next=cats.slice(); [next[i],next[j]]=[next[j],next[i]]; await saveCats(next); toast('เรียงหมวดใหม่แล้ว'); return; }
   const tdel=t.closest('[data-tdel]');
   const tedit=t.closest('[data-tedit]');
+  const tlink=t.closest('[data-tlink]');
+  if(tlink){
+    const n=tlink.dataset.tlink;
+    if(!hubUsers.length) return toast('ยังโหลดรายชื่อผู้ใช้ฮับไม่ได้ ลองรีเฟรชหน้า');
+    const opts=[{v:'',l:'— ไม่ผูก —'}].concat(hubUsers.slice().sort((a,b)=>(a.nick||a.name).localeCompare(b.nick||b.name,'th')).map(u=>({v:u.code,l:`${u.nick||u.name}${u.nick&&u.name?' · '+u.name:''} · ${u.code}`})));
+    const r=await askBox({icon:'🔗',title:`${n} คือใครในฮับ?`,msg:'ผูกแล้ว คนนั้นล็อกอินฮับเข้ามาจะเป็นแถวนี้ ชื่อในทีมไม่ต้องตรงกับชื่อในฮับ',input:{label:'ผู้ใช้ฮับ',value:teamCodes[n]||'',allowEmpty:true,options:opts}});
+    if(!r) return;
+    const next={...teamCodes};
+    Object.keys(next).forEach(k=>{ if(r.name&&next[k]===r.name&&k!==n) delete next[k]; });   /* หนึ่งคนผูกได้แถวเดียว */
+    if(r.name) next[n]=r.name; else delete next[n];
+    await saveTeam(team.slice(),next);
+    toast(r.name?'ผูกแล้ว':'ยกเลิกการผูกแล้ว'); return;
+  }
   if(tedit){
     const old=tedit.dataset.tedit;
     const r=await askBox({icon:'👤',title:'แก้ไขชื่อสมาชิก',input:{label:'ชื่อสมาชิก',value:old}});
     if(!r) return;
     if(r.name===old) return;
     if(team.includes(r.name)) return toast('มีชื่อนี้ในทีมแล้ว');
-    await saveTeam(team.map(x=>x===old?r.name:x));
+    const lk={...teamCodes}; if(lk[old]){ lk[r.name]=lk[old]; delete lk[old]; }
+    await saveTeam(team.map(x=>x===old?r.name:x),lk);
     const snap=await db.collection('plans').where('person','==',old).get();
     for(const d of snap.docs){ await savePlan(d.id,{...d.data(),person:r.name}); }
     if(person===old) person=r.name;
@@ -1109,7 +1137,7 @@ async function start(){
     $('notice').hidden=false; $('notice').textContent='ยังเชื่อมต่อฐานข้อมูลฮับไม่ได้ ลองรีเฟรชหน้า หรือล็อกอินฮับใหม่';
     paintAll(); return;
   }
-    unsubTeam=db.doc('config/team').onSnapshot(s=>{ const m=s.exists&&Array.isArray(s.data().members)?s.data().members:null; if(m&&m.length){ team=m.slice(); owner=resolveOwner(); paintAll(); } });
+    unsubTeam=db.doc('config/team').onSnapshot(s=>{ const m=s.exists&&Array.isArray(s.data().members)?s.data().members:null; if(m&&m.length){ const cd=s.data().codes; teamCodes=cd&&typeof cd==='object'?{...cd}:{}; team=m.slice(); owner=resolveOwner(); paintAll(); } });
   unsubCats=db.doc('config/cats').onSnapshot(s=>{ const it=s.exists&&Array.isArray(s.data().items)?s.data().items:null; if(it&&it.length){ cats=it.map(x=>({...x})); paintAll(); } });
   db.doc('config/offskip').onSnapshot(s=>{ const it=s.exists&&s.data()&&s.data().items&&typeof s.data().items==='object'?s.data().items:{}; offSkip={...it}; paintAll(); });
   unsubHol=db.doc(holDocId()).onSnapshot(s=>{ const it=s.exists&&s.data()&&s.data().items&&typeof s.data().items==='object'?s.data().items:{}; hols={...it}; paintAll(); });
