@@ -241,6 +241,27 @@
      มีวันที่ปิดเคส = ปิดเรื่องแล้ว · สถานะ/ผู้รับผิดชอบ/ค่าใช้จ่าย/เลขที่เอกสาร เก็บใน extra */
   /* ติ๊กช่อง "สเต๊กไม่สุก" = หมวด วัตถุดิบไม่สุก (มาก่อนหมวดอื่น ช่องอื่นที่ติ๊กเก็บใน extra.cats) */
   var FB_CATS = [['สเต๊กไม่สุก', 'วัตถุดิบไม่สุก'], ['คุณภาพ', 'คุณภาพอาหาร'], ['บริการ', 'การบริการ'], ['ความสะอาด', 'ความสะอาด'], ['ความเร็ว', 'ความเร็ว'], ['อื่นๆ', 'อื่นๆ']];
+  /* ฟอร์มใหม่ (ตั้งแต่ Nov 26): หัวข้อ 10 ช่อง → รวมเข้า 6 หมวดเดิม (แดชบอร์ดเทียบเดือนเก่าได้) · ชื่อช่องจริงเก็บใน extra.topics */
+  var FB_CATS_V2 = [['คุณภาพอาหาร', 'คุณภาพอาหาร'], ['สิ่งแปลกปลอมในอาหาร', 'คุณภาพอาหาร'], ['แพ้อาหาร', 'คุณภาพอาหาร'],
+    ['การให้บริการ', 'การบริการ'], ['อาหารออกช้า', 'ความเร็ว'], ['ได้อาหารไม่ครบ (ทุกช่องทาง)', 'การบริการ'],
+    ['ความสะอาดภายในร้าน', 'ความสะอาด'], ['การสั่งอาหารผ่านช่องทาง Delivery', 'อื่นๆ'], ['ระบบสมาชิก', 'อื่นๆ']];
+  /* ชื่อสาขาในไฟล์ → รหัสตามทะเบียนฮับ (list = [{code, name}]) · ไม่สนช่องว่าง · ตรงทั้งชื่อก่อน แล้วค่อยชื่อที่มีคำนี้อยู่ (ต้องเจอที่เดียว) */
+  function matchBranchName(name, list) {
+    var k = function (x) { return String(x || '').replace(/\s+/g, '').toLowerCase(); }, n = k(name);
+    if (n.length < 3 || !list) return '';
+    var ex = list.filter(function (b) { return k(b.name) === n; });
+    if (ex.length === 1) return String(ex[0].code);
+    var part = list.filter(function (b) { var bn = k(b.name); return bn && (bn.indexOf(n) >= 0 || (bn.length >= 4 && n.indexOf(bn) >= 0)); });
+    return part.length === 1 ? String(part[0].code) : '';
+  }
+  /* เดือนจากชื่อชีต เช่น "Nov 26" → 2026-11 (ชีตชื่อเดือนอย่างเดียว = ไม่รู้ปี → ว่าง) */
+  var MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  function monthFromSheet(name) {
+    var m = String(name || '').trim().toLowerCase().match(/^([a-z]{3})[a-z]*\.?\s*'?(\d{2}|\d{4})$/);
+    if (!m || !MON[m[1]]) return '';
+    var y = +m[2]; if (y < 100) y += y > 50 ? 2500 : 2000; if (y > 2400) y -= 543;
+    return y + '-' + pad(MON[m[1]]);
+  }
   function hash(str) { var h = 5381; for (var i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
   function parseFb(aoa, branchAoa, opts) {
     opts = opts || {};
@@ -251,28 +272,48 @@
     }
     if (hi < 0) throw new Error('ไม่พบหัวคอลัมน์ complain / รหัส — ต้องเป็นชีต "รายละเอียด Complaint" จากไฟล์สรุป Complain FB');
     var H = aoa[hi].map(clean), ix = function (n) { return H.indexOf(n); };
-    var C = { brand: ix('แบรนด์'), d: ix('วันที่'), code: ix('รหัส'), br: ix('สาขา'), t: ix('complain'), cost: ix('ค่าใช้จ่าย'), doc: ix('เลขที่เอกสาร'), sev: ix('ระดับความรุนแรง'), closed: ix('วันที่ปิดเคส'), days: ix('จำนวนวันรวม'), note: ix('หมายเหตุ'), raw: ix('สเต๊กไม่สุก') };
-    var cats = FB_CATS.map(function (c) { return [ix(c[0]), c[1]]; }).filter(function (c) { return c[0] >= 0; });
+    var C = { no: ix('NO.'), brand: ix('แบรนด์'), d: ix('วันที่'), code: ix('รหัส'), br: ix('สาขา'), t: ix('complain'), cost: ix('ค่าใช้จ่าย'), doc: ix('เลขที่เอกสาร'), sev: ix('ระดับความรุนแรง'), closed: ix('วันที่ปิดเคส'), days: ix('จำนวนวันรวม'), note: ix('หมายเหตุ'), raw: ix('สเต๊กไม่สุก') };
+    var cats = FB_CATS.concat(FB_CATS_V2).map(function (c) { return [ix(c[0]), c[1], c[0]]; }).filter(function (c) { return c[0] >= 0; });
+    var v2 = FB_CATS_V2.some(function (c) { return ix(c[0]) >= 0; });
+    /* ไม่มีคอลัมน์แบรนด์และไม่มีรหัส → ดูชื่อไฟล์บนหัวตาราง ("สรุปเรื่อง complain ซานตาเฟ่") ทะเบียนฮับมีแต่สาขา KT */
+    var title = aoa.slice(0, hi).map(function (r) { return (r || []).map(clean).join(' '); }).join(' ');
+    var fileBrand = /ซานตา|santa\s*fe/i.test(title) ? 'KT' : /เจ๊แดง/.test(title) ? 'JD' : '';
     var reg = {};
     (branchAoa || []).forEach(function (r) { if (r && /^\d{4}$/.test(clean(r[0]))) reg[clean(r[0])] = { name: clean(r[1]), bzm: clean(r[2]) }; });
     var bzmFb = opts.bzmMap || {}, month = opts.month || '';   // ไฟล์ .xls รุ่นเก่าไม่มี BZM → ใช้ BZM ล่าสุดที่ระบบจำไว้จากไฟล์รุ่นใหม่
-    var skip = opts.skipSrc || {}, st = { cases: 0, dupSrc: 0, noBrand: 0, noDate: 0, dmin: '9999', dmax: '0000', byBrand: { KT: 0, FS: 0, JD: 0 }, closed: 0, nocat: 0, dateFix: 0, bzmGuess: 0 };
+    var skip = opts.skipSrc || {}, st = { cases: 0, dupSrc: 0, noBrand: 0, noDate: 0, dmin: '9999', dmax: '0000', byBrand: { KT: 0, FS: 0, JD: 0 }, closed: 0, nocat: 0, dateFix: 0, bzmGuess: 0, byName: 0, noCode: 0 };
+    var nameCode = typeof opts.branchCode === 'function' ? opts.branchCode : null;
     var rows = [], seen = {};
     for (var r = hi + 1; r < aoa.length; r++) {
       var a = aoa[r]; if (!a) continue;
       var text = clean(a[C.t]); if (!text) continue;
+      /* แถวสรุปท้ายตาราง ("เปอร์เซ็นต์แต่ละเรื่อง") มีแต่ข้อความ ไม่มีเลขที่ วันที่ รหัส สาขา → ไม่ใช่เคส */
+      if ([C.no, C.d, C.code, C.br, C.brand].every(function (k) { return k < 0 || clean(a[k]) === ''; })) continue;
       st.cases++;
-      var code = clean(a[C.code]), b = brandOf(a[C.brand], '') || (/^8/.test(code) ? 'FS' : /^5/.test(code) ? 'KT' : '');
+      var fileCode = clean(a[C.code]), code = fileCode, byName = false;
+      if (!code && nameCode && clean(a[C.br])) { code = nameCode(clean(a[C.br])) || ''; byName = !!code; }
+      var b = brandOf(a[C.brand], '') || (/^8/.test(code) ? 'FS' : /^5/.test(code) ? 'KT' : '') || fileBrand;
       if (!b) { st.noBrand++; continue; }
       var dt = parseDT(a[C.d]), dateNote = '';
       /* ปีพิมพ์เป็น 2 หลัก (13/4/69) Excel อ่านเป็น ค.ศ. 1969 → พ.ศ. 2569 = 2026 */
       if (dt && +dt.d.slice(0, 4) < 2000) { dt = { d: (1957 + +dt.d.slice(2, 4)) + dt.d.slice(4), t: dt.t }; st.dateFix++; }
+      /* พิมพ์ปี พ.ศ. ลงช่องวันที่ (Excel เก็บเป็นปี 2568) → ลบ 543 · ปีไม่ตรงเดือนของไฟล์ (พิมพ์ 2568 ในไฟล์ 11.69) → ใช้ปีของไฟล์ ถ้าเดือนห่างไม่เกิน 1 เดือน */
+      if (dt && +dt.d.slice(0, 4) > 2400) {
+        var orig = dt.d.slice(8, 10) + '/' + dt.d.slice(5, 7) + '/' + dt.d.slice(0, 4);
+        dt = { d: (+dt.d.slice(0, 4) - 543) + dt.d.slice(4), t: dt.t };
+        if (month && dt.d.slice(0, 4) !== month.slice(0, 4)) {
+          var fy = +month.slice(0, 4), fm = +month.slice(5, 7), dm = +dt.d.slice(5, 7), near = [-1, 0, 1].some(function (k) { return ((fm - 1 + k + 12) % 12) + 1 === dm; });
+          var yy = dm === 12 && fm === 1 ? fy - 1 : dm === 1 && fm === 12 ? fy + 1 : fy;
+          if (near && Math.abs(yy - +dt.d.slice(0, 4)) === 1) { dt = { d: yy + dt.d.slice(4), t: dt.t }; dateNote = orig; st.dateFix++; }
+        }
+      }
       /* วันที่ว่างหรือพิมพ์ผิด (01/0/2026) → ใช้วันที่ 1 ของเดือนตามชื่อไฟล์ และบอกไว้ในหมายเหตุ */
       if (!dt && month) { dateNote = clean(a[C.d]) || 'ว่าง'; dt = { d: month + '-01', t: '' }; st.dateFix++; }
       if (!dt) { st.noDate++; continue; }
       if (dt.d < st.dmin) st.dmin = dt.d; if (dt.d > st.dmax) st.dmax = dt.d;
       var m = maskPii(text), c = [];
-      cats.forEach(function (k) { var v = a[k[0]]; if (v != null && clean(v) !== '' && clean(v) !== '0') c.push(k[1]); });
+      var topics = [];
+      cats.forEach(function (k) { var v = a[k[0]]; if (v != null && clean(v) !== '' && clean(v) !== '0') { if (c.indexOf(k[1]) < 0) c.push(k[1]); topics.push(k[2]); } });
       var raw = C.raw >= 0 && a[C.raw] != null && clean(a[C.raw]) !== '' && clean(a[C.raw]) !== '0';
       if (!c.length) st.nocat++;
       var info = reg[code] || {}, closed = C.closed >= 0 ? parseDT(a[C.closed]) : null;
@@ -287,8 +328,10 @@
       if (C.note >= 0 && clean(a[C.note])) extra.note = clean(a[C.note]);
       if (raw) extra.undercooked = true;
       if (c.length > 1) extra.cats = c.slice(1);
+      if (v2 && topics.length) extra.topics = topics;
+      if (byName) { extra.codeFrom = 'name'; st.byName++; } else if (!code) st.noCode++;
       if (m.masked) extra.masked = true;
-      var src = 'fb|' + dt.d + '|' + code + '|' + hash(m.text.toLowerCase()), n = (seen[src] = (seen[src] || 0) + 1);
+      var src = 'fb|' + dt.d + '|' + fileCode + '|' + hash(m.text.toLowerCase()), n = (seen[src] = (seen[src] || 0) + 1);
       if (n > 1) src += '#' + n;
       if (skip[src]) { st.dupSrc++; continue; }
       var nm = info.name || clean(a[C.br]), z = info.bzm || '';
@@ -596,6 +639,6 @@
     return aoa;
   }
 
-  var api = { sheetAoa: sheetAoa, rptKind: rptKind, parseVocReport: parseVocReport, textKey: textKey, vsKind: vsKind, parseVocSummary: parseVocSummary, OWNER_OF: OWNER_OF, FS_ZONE: FS_ZONE, DEFINED_SUBS: DEFINED_SUBS, suggestSub: suggestSub, parseRaw: parseRaw, parseFb: parseFb, parseCsatSummary: parseCsatSummary, monthFromName: monthFromName, FB_CATS: FB_CATS, flagsOf: flagsOf, FLAG_LABEL: FLAG_LABEL, CAT: CAT, isNoise: isNoise, maskPii: maskPii, hasPii: hasPii, parseDT: parseDT, MAINS: [M_Q, M_S, M_O] };
+  var api = { sheetAoa: sheetAoa, rptKind: rptKind, parseVocReport: parseVocReport, textKey: textKey, vsKind: vsKind, parseVocSummary: parseVocSummary, OWNER_OF: OWNER_OF, FS_ZONE: FS_ZONE, DEFINED_SUBS: DEFINED_SUBS, suggestSub: suggestSub, parseRaw: parseRaw, parseFb: parseFb, parseCsatSummary: parseCsatSummary, monthFromName: monthFromName, monthFromSheet: monthFromSheet, matchBranchName: matchBranchName, FB_CATS: FB_CATS, flagsOf: flagsOf, FLAG_LABEL: FLAG_LABEL, CAT: CAT, isNoise: isNoise, maskPii: maskPii, hasPii: hasPii, parseDT: parseDT, MAINS: [M_Q, M_S, M_O] };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else global.FBImport = api;
 })(typeof window !== 'undefined' ? window : globalThis);

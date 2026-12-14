@@ -348,7 +348,7 @@ table.cov{border-collapse:separate;border-spacing:0;width:100%;min-width:760px;f
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.53.0/dist/umd/supabase.js"></script>
 <script src="hub-docstore.js?v=20261006b"></script>
 <script src="feedback-store.js?v=20261214a"></script>
-<script src="feedback-import.js?v=20261214b"></script>
+<script src="feedback-import.js?v=20261214c"></script>
 <script>
 "use strict";
 const {Hub, Cfg, Branches} = HubMod;
@@ -830,7 +830,7 @@ function learnBzm(aoa) {
 function bzmMap() { try { return JSON.parse(localStorage.getItem("fbBzmMap") || "{}") || {}; } catch (e) { return {}; } }
 async function importFile(file, hold) {
   busy(true, "กำลังอ่านไฟล์…"); await tick();
-  let kind = "", aoa = null, branchAoa = null, vsParts = null;
+  let kind = "", aoa = null, branchAoa = null, vsParts = null, fbSheet = "";
   const chanOf = k => k === "vocsum" || k === "vocrpt" ? "voc" : k;
   try {
     const wb = XLSX.read(new Uint8Array(await file.arrayBuffer()), {type: "array", dense: true});
@@ -848,7 +848,7 @@ async function importFile(file, hold) {
     if (rkName) { kind = "ranking"; aoa = toAoa(rkName); }
     else if (csName) { kind = "csat"; aoa = toAoa(csName); }
     else if (rawName) { kind = "voc"; aoa = toAoa(rawName); }
-    else if (fbName) { kind = "facebook"; aoa = toAoa(fbName); const bn = wb.SheetNames.find(n => n.trim() === "สาขา"); branchAoa = bn ? toAoa(bn) : null; learnBzm(branchAoa); }
+    else if (fbName) { kind = "facebook"; fbSheet = fbName; aoa = toAoa(fbName); const bn = wb.SheetNames.find(n => n.trim() === "สาขา"); branchAoa = bn ? toAoa(bn) : null; learnBzm(branchAoa); }
     else if (volParts.length) { kind = "vocsum"; vsParts = volParts; }
     else if (rptParts.length) { kind = "vocrpt"; vsParts = rptParts; }
     else { const n = wb.SheetNames.find(x => !/dictionary/i.test(x)); kind = "voc"; aoa = toAoa(n); }
@@ -864,7 +864,9 @@ async function importFile(file, hold) {
     r.csat = r.csat.filter(x => x.b !== "JD");   // เจ๊แดงตัดออกแล้ว ไม่นำเข้า
     busy(false); return previewCsat(file.name, r);
   }
-  const parse = skip => kind === "facebook" ? I.parseFb(aoa, branchAoa, {skipSrc: skip, bzmMap: bzmMap(), month: I.monthFromName(file.name)})
+  /* ฟอร์มใหม่ไม่มีรหัสสาขา → หารหัสจากชื่อสาขาในทะเบียนฮับ (ซานตาเฟ่ KT) · เดือนจากชื่อไฟล์ "11.69" หรือชื่อชีต "Nov 26" */
+  const ktReg = (() => { try { return HubMod.Branches.list().filter(b => b.brand === "santafe").map(b => ({code: b.code, name: b.name})); } catch (e) { return []; } })();
+  const parse = skip => kind === "facebook" ? I.parseFb(aoa, branchAoa, {skipSrc: skip, bzmMap: bzmMap(), month: I.monthFromName(file.name) || I.monthFromSheet(fbSheet), branchCode: n => I.matchBranchName(n, ktReg)})
     : kind === "vocsum" ? I.parseVocSummary(vsParts, {skipSrc: skip})
     : kind === "vocrpt" ? I.parseVocReport(vsParts, {skipSrc: skip, skipText: skip ? skipText : {}}) : I.parseRaw(aoa, {skipSrc: skip});
   let skipText = {};
@@ -990,6 +992,8 @@ function htmlFb(fileName, res) {
     <ul class="note" style="padding-left:18px">
       <li>ทุกเคสเป็นข้อร้องเรียน (ประเภท “ไม่พอใจ”) · หมวดตามช่องที่ทำเครื่องหมายในไฟล์ · มีวันที่ปิดเคส = ปิดเรื่องแล้ว (ปิดแล้ว ${fmt(st.closed)} เคส)</li>
       <li>ชื่อสาขาและ BZM ตามชีต “สาขา” ในไฟล์ — ตรวจ/แก้ในขั้นถัดไปได้</li>
+      ${st.byName || st.noCode ? `<li>ไฟล์ไม่มีรหัสสาขา: หารหัสจากชื่อสาขาตามทะเบียนฮับได้ <b>${fmt(st.byName)}</b> เคส · หาไม่เจอ <b>${fmt(st.noCode)}</b> เคส (ติดธง “สาขาไม่อยู่ในทะเบียนฮับ” แก้ชื่อสาขาในขั้นถัดไป)</li>` : ""}
+      ${st.dateFix ? `<li>แก้วันที่ให้ <b>${fmt(st.dateFix)}</b> เคส (ปีไม่ตรงเดือนของไฟล์ หรือวันที่ว่าง) · วันที่เดิมดูได้ในหน้าต่างแก้ไขเคส</li>` : ""}
       <li>เคยนำเข้าแล้ว ข้ามให้: <b>${fmt(st.dupSrc)}</b>${st.nocat ? ` · ไม่มีหมวด ${fmt(st.nocat)}` : ""}${st.noBrand ? ` · ไม่รู้แบรนด์ ข้าม ${fmt(st.noBrand)}` : ""}</li>
     </ul>`;
 }
@@ -1585,7 +1589,7 @@ function editRow(r) {
   const ro = locked();
   const body = document.createElement("div");
   body.innerHTML = `
-    <div class="note" style="margin-bottom:8px">${esc(r.d)} ${esc(r.t)} · ${esc(r.b)}${r.s != null ? " · คะแนน " + esc(r.s) : ""}${r._f.length ? "<br>" + r._f.map(chipFor).join(" ") : ""}</div>
+    <div class="note" style="margin-bottom:8px">${esc(r.d)} ${esc(r.t)} · ${esc(r.b)}${r.s != null ? " · คะแนน " + esc(r.s) : ""}${(r.extra || {}).dateInFile ? " · วันที่ในไฟล์ " + esc(r.extra.dateInFile) : ""}${(r.extra || {}).topics ? " · หัวข้อในไฟล์: " + esc(r.extra.topics.join(", ")) : ""}${r._f.length ? "<br>" + r._f.map(chipFor).join(" ") : ""}</div>
     <div class="g2"><div class="fld"><label>สถานะ</label><select id="eSt"><option value="staging">คงไว้ (ลงระบบเมื่ออนุมัติ)</option><option value="drop">ข้าม (ไม่ลงระบบ)</option></select></div>
     <div class="fld"><label>ประเภท</label><select id="eTy"><option>พอใจ</option><option>ไม่พอใจ</option></select></div></div>
     <div class="g2"><div class="fld fdate"><label>วันที่</label><input id="eD" type="date" min="2020-01-01" max="${new Date(Date.now() + 864e5).toISOString().slice(0, 10)}" value="${esc(/^\d{4}-\d{2}-\d{2}$/.test(r.d) ? r.d : "")}"></div>
