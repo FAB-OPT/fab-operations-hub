@@ -551,6 +551,18 @@ let owner=null, seeAll=false;
 const PERSON_ORDER=['พี่จอย','กาย','เบนซ์','ฟาง','พี่หนิง','ใบชา'];
 const personRank=n=>{ const i=PERSON_ORDER.findIndex(k=>n===k||String(n).startsWith(k+' ')); return i<0?99:i; };
 /* คนที่ล็อกอินแต่ยังไม่อยู่ในรายชื่อทีม (เช่น Support คนใหม่) ยังต้องเห็นแถวของตัวเอง ไม่งั้นช่องชื่อในฟอร์มว่าง */
+/* หาว่าคนที่ล็อกอินคือใครในรายชื่อทีม — อิงตามชื่อ (ชื่อเล่น / ชื่อจริง / ชื่อต้น จากฮับ) ไม่ต้องเพิ่มรหัสในโค้ดทุกครั้งที่มีคนใหม่
+   ตัดคำนำหน้า (พี่ / น้อง / คุณ) ก่อนเทียบ · ตรงทั้งคำก่อน แล้วค่อยดูชื่อที่มีต่อท้าย เช่น "ฟาง" กับ "ฟาง JD" */
+let meCode='', meNames=[];
+const nameKey=x=>String(x||'').trim().replace(/^(คุณ|พี่|น้อง|p')\s*/i,'').trim().toLowerCase();
+function resolveOwner(){
+  const byCode=MEMBER_BY_CODE[meCode];
+  if(byCode) return byCode;   /* 6 คนเดิมผูกรหัสไว้แล้ว คงชื่อเดิม (แผนเก่าบันทึกด้วยชื่อนี้) */
+  const keys=meNames.map(nameKey).filter(Boolean);
+  for(const k of keys){ const hit=team.find(n=>nameKey(n)===k); if(hit) return hit; }
+  for(const k of keys){ const hit=team.find(n=>nameKey(n).startsWith(k+' ')); if(hit) return hit; }
+  return meNames[0]||null;
+}
 const roster=()=>owner&&!team.includes(owner)?team.concat(owner):team;
 const teamVis=()=>(seeAll?roster():roster().filter(n=>n===owner)).slice().sort((a,b)=>personRank(a)-personRank(b));
 /* สิทธิ์ตั้งได้ที่หน้า "สิทธิ์ปุ่มแต่ละระบบ" ของฮับ (ค่าตั้งต้นด้านล่างต้องตรงกับที่ฮับนิยามไว้) */
@@ -1074,8 +1086,10 @@ async function start(){
     const sess=(()=>{ try{ return JSON.parse(localStorage.getItem('fab_session')||'null'); }catch(e){ return null; } })();
     const role=String((sess&&sess.role)||sessionStorage.getItem('fab_role')||'').toLowerCase();
     const code=String((sess&&sess.code)||'');
-    /* ไม่อยู่ในรายชื่อตายตัว = ใช้ชื่อเล่น (หรือชื่อจริง) จากฮับเป็นชื่อเจ้าของแผน */
-    owner=MEMBER_BY_CODE[code]||String((sess&&(sess.nick||sess.name))||'').trim()||null;
+    meCode=code;
+    const full=String((sess&&sess.name)||'').trim().replace(/^(นางสาว|นาง|นาย|น\.ส\.|ดร\.)\s*/,'');
+    meNames=[sess&&sess.nick, full, full.split(/\s+/)[0]].map(x=>String(x||'').trim()).filter(Boolean);
+    owner=resolveOwner();
     /* สิทธิ์จากหน้าสิทธิ์ของฮับ · พี่จอย (690153) เห็นทุกคนเสมอ */
     seeAll=HubMod.can('planner','view-all',PLANNER_PERM_DEFAULTS)||code==='690153';
     canAddOwn=HubMod.can('planner','add-own',PLANNER_PERM_DEFAULTS);
@@ -1095,7 +1109,7 @@ async function start(){
     $('notice').hidden=false; $('notice').textContent='ยังเชื่อมต่อฐานข้อมูลฮับไม่ได้ ลองรีเฟรชหน้า หรือล็อกอินฮับใหม่';
     paintAll(); return;
   }
-    unsubTeam=db.doc('config/team').onSnapshot(s=>{ const m=s.exists&&Array.isArray(s.data().members)?s.data().members:null; if(m&&m.length){ team=m.slice(); paintAll(); } });
+    unsubTeam=db.doc('config/team').onSnapshot(s=>{ const m=s.exists&&Array.isArray(s.data().members)?s.data().members:null; if(m&&m.length){ team=m.slice(); owner=resolveOwner(); paintAll(); } });
   unsubCats=db.doc('config/cats').onSnapshot(s=>{ const it=s.exists&&Array.isArray(s.data().items)?s.data().items:null; if(it&&it.length){ cats=it.map(x=>({...x})); paintAll(); } });
   db.doc('config/offskip').onSnapshot(s=>{ const it=s.exists&&s.data()&&s.data().items&&typeof s.data().items==='object'?s.data().items:{}; offSkip={...it}; paintAll(); });
   unsubHol=db.doc(holDocId()).onSnapshot(s=>{ const it=s.exists&&s.data()&&s.data().items&&typeof s.data().items==='object'?s.data().items:{}; hols={...it}; paintAll(); });
