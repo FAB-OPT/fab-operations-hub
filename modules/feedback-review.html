@@ -341,7 +341,7 @@ table.cov{border-collapse:separate;border-spacing:0;width:100%;min-width:760px;f
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.53.0/dist/umd/supabase.js"></script>
 <script src="hub-docstore.js?v=20261006b"></script>
-<script src="feedback-store.js?v=20261209a"></script>
+<script src="feedback-store.js?v=20261214a"></script>
 <script src="feedback-import.js?v=20261209a"></script>
 <script>
 "use strict";
@@ -1544,7 +1544,8 @@ function editRow(r) {
     <div class="note" style="margin-bottom:8px">${esc(r.d)} ${esc(r.t)} · ${esc(r.b)}${r.s != null ? " · คะแนน " + esc(r.s) : ""}${r._f.length ? "<br>" + r._f.map(chipFor).join(" ") : ""}</div>
     <div class="g2"><div class="fld"><label>สถานะ</label><select id="eSt"><option value="staging">คงไว้ (ลงระบบเมื่ออนุมัติ)</option><option value="drop">ข้าม (ไม่ลงระบบ)</option></select></div>
     <div class="fld"><label>ประเภท</label><select id="eTy"><option>พอใจ</option><option>ไม่พอใจ</option></select></div></div>
-    <div class="fld"><label>สาขา</label><input id="eBr" value="${esc(r.br)}"></div>
+    <div class="g2"><div class="fld fdate"><label>วันที่</label><input id="eD" type="date" min="2020-01-01" max="${new Date(Date.now() + 864e5).toISOString().slice(0, 10)}" value="${esc(/^\d{4}-\d{2}-\d{2}$/.test(r.d) ? r.d : "")}"></div>
+    <div class="fld"><label>สาขา</label><input id="eBr" value="${esc(r.br)}"></div></div>
     <div class="g2"><div class="fld"><label>BZM</label><input id="eZ" value="${esc(r.z)}"></div><div class="fld"><label>Owner (FS)</label><input id="eO" value="${esc(r.o)}"></div></div>
     <div class="fld"><label>หัวข้อ</label><select id="eSub"><option value="">(ไม่มีหัวข้อ)</option>${subOptionsHtml(r.sub)}</select></div>
     <div class="fld"><label>ข้อความ</label><textarea id="eC">${esc(r.c)}</textarea></div>
@@ -1564,7 +1565,15 @@ function editRow(r) {
     await FBStore.setExtra(r.id, t, who());
     r.extra = Object.assign({}, ex, t); notifyParent(); return true;
   };
-  const btns = ro ? (fb ? [{text: "บันทึกการติดตาม", fn: async () => { if (await saveTrack()) { renderRows(); toast("บันทึกแล้ว"); } }}] : []) : [{text: "บันทึก", fn: async () => {
+  /* วันที่: แก้ได้ทั้งชุดรอตรวจ และเคส Facebook ที่ลงระบบแล้ว (supabase/feedback-row-date.sql) · บันทึกก่อนช่องอื่น ถ้าไม่ผ่านจะไม่บันทึกอะไรเลย */
+  const saveDate = async () => {
+    const d = $("#eD", body).value;
+    if (!d) { if (r.d) throw new Error("กรุณาใส่วันที่"); return false; }
+    if (d === r.d) return false;
+    await FBStore.setRowDate(r.id, d); r.d = d; return true;
+  };
+  const btns = ro ? (fb ? [{text: "บันทึกการติดตาม", fn: async () => { const a = await saveDate(), b = await saveTrack(); if (a || b) { if (a) calc(r); renderRows(); toast("บันทึกแล้ว"); } }}] : []) : [{text: "บันทึก", fn: async () => {
+    await saveDate();
     const patch = {state: $("#eSt", body).value, ty: $("#eTy", body).value, br: $("#eBr", body).value.trim(), z: $("#eZ", body).value.trim(), o: $("#eO", body).value.trim(), sub: $("#eSub", body).value, c: $("#eC", body).value.trim()};
     patch.main = patch.sub ? (S.subMain[patch.sub] || (patch.sub === r.sub ? r.main : "")) : "";
     await FBStore.setRows(S.cur.id, [r.id], patch);
@@ -1574,7 +1583,7 @@ function editRow(r) {
   const m = modal(fb ? "แก้ไขเคส Facebook" : "แก้ไขคอมเมนต์", body, btns);
   $("#eSt", body).value = r.state === "live" ? "staging" : r.state; $("#eTy", body).value = r.ty; $("#eSub", body).value = r.sub;
   if (fb) $("#xSt", body).value = ex.status || "new";
-  if (ro) body.querySelectorAll("input,select,textarea").forEach(x => { if (!x.closest(".trk")) x.disabled = true; });
+  if (ro) body.querySelectorAll("input,select,textarea").forEach(x => { if (!x.closest(".trk") && !(fb && x.id === "eD")) x.disabled = true; });
 }
 
 /* ───── CSAT / NPS ───── */

@@ -153,6 +153,17 @@
       if (ty) q = q.eq('ty', ty);
       return q.then(function (r) { if (r.error) throw fail(r.error); return r.count || 0; });
     },
+    /* แก้วันที่ทีละแถว — ดู supabase/feedback-row-date.sql (ยังไม่รัน SQL = แจ้งให้รันก่อน) */
+    setRowDate: function (rowId, d) {
+      return sb().rpc('fb_row_date', { p_id: rowId, p_d: d }).then(function (r) {
+        if (r.error) {
+          var m = String(r.error.message || r.error);
+          throw new Error(/fb_row_date|schema cache|PGRST202/i.test(m + (r.error.code || '')) ? 'ระบบยังไม่รองรับการแก้วันที่ (ต้องรัน supabase/feedback-row-date.sql ก่อน)' : m);
+        }
+        var x = r.data; if (!x || !x.ok) throw new Error((x && x.error) || 'แก้วันที่ไม่สำเร็จ');
+        return x;
+      });
+    },
     setExtra: function (rowId, extra, by) {
       return sb().rpc('fb_row_extra', { p_id: rowId, p_extra: extra, p_by: by || '' }).then(ok).then(function (r) { if (!r.ok) throw new Error(r.error); return r; });
     },
