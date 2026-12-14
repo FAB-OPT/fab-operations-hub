@@ -6498,7 +6498,13 @@ const Dash = {
     fqa.forEach(r=>fqaChecks(r).forEach(c=>{ if(c.result==='ผ่าน'){pass++;tot++;} else if(c.result==='ไม่ผ่าน') tot++; }));
     const rate=tot?Math.round(pass/tot*100):0;
     const bset=new Set(rows.map(r=>r.branch));
-    const nb=M.branches().length||1;
+    /* Branches exempt today (Skip) are left out of coverage on both sides, same rule as the coverage page */
+    const skipK=new Set(Skip.active().map(s=>branchKey(s.branch)));
+    const brAct=M.branches().filter(b=>!skipK.has(branchKey(b.name)));
+    const skipN=M.branches().length-brAct.length;
+    const beenN=[...bset].filter(n=>!skipK.has(branchKey(n))).length;
+    const skipTxt=skipN?' · ไม่นับ '+skipN+' สาขาที่ยกเว้น':'';
+    const nb=brAct.length||1;
     /* แผนเดือนนี้ */
     const thisMonth=todayISO().slice(0,7);
     const mPlans=plans().filter(p=>String(p.date||'').slice(0,7)===thisMonth);
@@ -6519,17 +6525,18 @@ const Dash = {
        ตัวหารตัวเดียว (จำนวนสาขาทั้งหมด) แถบเดียวแบ่งสองช่วง แล้วไล่แถวข้างล่าง
        ดีกว่าการ์ดสามใบเรียงกันที่แต่ละใบมีตัวหารคนละตัว อ่านแล้วเทียบกันไม่ได้
        แบรนด์ที่ใช้หลายฟอร์มยังเป็นการ์ดแยกเหมือนเดิม เพราะมีหลายเรื่องต้องดูพร้อมกัน */
-    const nbAll = M.branches().length;
+    const nbAll = brAct.length;
     if(Brand.has('STA') && Brand.clean()){
       /* แบรนด์ที่ใช้ใบ STA: ความครอบคลุมรวมอยู่ในแถบตัวเลขของ STA แถบเดียว
          และบอกชื่อสาขาที่ยังไม่ได้เข้าได้ ของเดิมบอกแค่จำนวน ต้องไปไล่หาเอง */
       const bzF=document.getElementById('fBzm').value;
-      const pool=M.branches().filter(b=>!bzF || b.bzm===bzF);
+      const pool0=M.branches().filter(b=>!bzF || b.bzm===bzF);
+      const pool=pool0.filter(b=>!skipK.has(branchKey(b.name)));
       const seen=new Set([...bset].map(branchKey));
-      this._cov={ all:pool.length, miss:pool.filter(b=>!seen.has(branchKey(b.name))) };
+      this._cov={ all:pool.length, skip:pool0.length-pool.length, miss:pool.filter(b=>!seen.has(branchKey(b.name))) };
       document.getElementById('kpis').innerHTML='';
     } else if(Brand.clean() && nbAll){
-      const been = bset.size, left = Math.max(0, nbAll - been);
+      const been = beenN, left = Math.max(0, nbAll - been);
       const pc = v => nbAll ? (v / nbAll * 100) : 0;
       const rowsHtml = [
         {k:'ok',   l:'เข้าตรวจแล้ว', v:been},
@@ -6539,7 +6546,7 @@ const Dash = {
       document.getElementById('kpis').innerHTML=`
         <div class="ovk">
           <div class="ovk-top"><b>${nbAll.toLocaleString('th-TH')}</b><em>สาขาทั้งหมด</em>
-            <s>${scopeTxt} ${rows.length.toLocaleString('th-TH')} ครั้ง · ในช่วงที่เลือก</s></div>
+            <s>${scopeTxt} ${rows.length.toLocaleString('th-TH')} ครั้ง · ในช่วงที่เลือก${skipTxt}</s></div>
           <div class="ovk-bar">
             <i class="ok" style="width:${pc(been).toFixed(2)}%"></i>
             <i class="miss" style="width:${pc(left).toFixed(2)}%"></i>
@@ -6551,8 +6558,8 @@ const Dash = {
       <div class="kpi nu"><div class="k">การตรวจทั้งหมด</div><div class="v">${rows.length}<small>ครั้ง</small></div>
         <div class="d">${scopeTxt} · ในช่วงที่เลือก</div></div>
       ${kpiFqa}
-      <div class="kpi nu"><div class="k">สาขาที่เข้าตรวจ</div><div class="v">${bset.size}<small>/${M.branches().length}</small></div>
-        <div class="d">ครอบคลุม ${Math.round(bset.size/nb*100)}% ของสาขาทั้งหมด</div></div>
+      <div class="kpi nu"><div class="k">สาขาที่เข้าตรวจ</div><div class="v">${beenN}<small>/${brAct.length}</small></div>
+        <div class="d">ครอบคลุม ${Math.round(beenN/nb*100)}% ของสาขาทั้งหมด${skipTxt}</div></div>
       <div class="kpi ${mPlans.length? (planPct>=80?'ok':planPct>=50?'wn':''):'nu'}"><div class="k">ตรวจตามแผนเดือนนี้</div><div class="v">${mPlans.length?planPct:'—'}<small>${mPlans.length?'%':''}</small></div>
         <div class="d">${mPlans.length? `ตรวจแล้ว ${mDone} จาก ${mPlans.length} แผน` : 'ยังไม่มีแผนเดือนนี้'}</div></div>`;
     }
@@ -6767,7 +6774,7 @@ const Dash = {
       h+=`<button type="button" class="stk cov${this._staMiss?' on':''}" ${m?'onclick="Dash.staToggleMiss()"':'disabled'} aria-expanded="${!!this._staMiss}">
         <span class="stk-l">เข้าตรวจแล้ว</span><b>${been}<small> / ${cov.all} สาขา</small></b>
         <span class="stk-bar"><i style="width:${(been/cov.all*100).toFixed(1)}%"></i></span>
-        <em>${m?`ยังไม่ได้เข้า <strong class="noc">${m}</strong> สาขา · ${this._staMiss?'ซ่อนรายชื่อ':'ดูรายชื่อ'} ›`:'ครบทุกสาขาในช่วงนี้'}</em></button>`;
+        <em>${m?`ยังไม่ได้เข้า <strong class="noc">${m}</strong> สาขา${cov.skip?` · ไม่นับ ${cov.skip} ที่ยกเว้น`:''} · ${this._staMiss?'ซ่อนรายชื่อ':'ดูรายชื่อ'} ›`:'ครบทุกสาขาในช่วงนี้'+(cov.skip?` · ไม่นับ ${cov.skip} สาขาที่ยกเว้น`:'')}</em></button>`;
     }
     if(s){
       h+=tile('all','คะแนนเฉลี่ย', `<span class="${s.avg>=STA_PASS_PCT?'okc':'noc'}">${staNum(s.avg)}%</span>`,
