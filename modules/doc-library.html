@@ -59,6 +59,32 @@
 .hview .pv{background:#fff;border:1px solid var(--border);border-radius:10px;overflow:auto;max-height:calc(100vh - 260px);position:relative;min-height:160px}
 .hview .pv canvas{display:block;width:100%;height:auto}
 .hview .pvmsg{padding:40px 16px;text-align:center;color:var(--text3);font-size:13px}
+/* ขอเคลือบ */
+.lamform{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:16px;margin:18px 0 6px}
+.lamform h4{font-size:15px;font-weight:800;margin:0 0 12px}
+.lamgrid{display:grid;grid-template-columns:minmax(0,2fr) 110px minmax(0,1fr);gap:12px;align-items:end}
+.lamgrid .fld{margin:0}
+.lamsize{display:flex;gap:6px}
+.lamsize button{flex:1;min-height:42px;border-radius:10px;border:1px solid var(--border);background:var(--bg2);font-weight:800;color:var(--text2)}
+.lamsize button[aria-pressed="true"]{background:var(--gold-soft);border-color:var(--gold-line);color:var(--gold-ink)}
+.lamrow2{display:flex;gap:12px;align-items:flex-end;margin-top:12px}
+.lamrow2 .fld{flex:1;margin:0}
+.lamst{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px 0 6px;margin:14px 0 4px;align-items:center}
+.lamst::-webkit-scrollbar{display:none}
+.lamst select{width:auto;min-height:36px;padding:6px 32px 6px 12px;font-size:13px;margin-left:auto;flex:none}
+.lrow .st{display:inline-flex;align-items:center;gap:5px;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:800;border:1px solid transparent;white-space:nowrap}
+.st.pending{background:var(--gold-soft);color:var(--gold-ink);border-color:var(--gold-line)}
+.st.approved,.st.making{background:#eef4ff;color:#1e4fb8;border-color:#c9dafc}
+.st.sent{background:#f3edff;color:#5b34b5;border-color:#ddd0fb}
+.st.received{background:var(--green-soft);color:var(--green-ink);border-color:var(--green-line)}
+.st.rejected,.st.cancelled{background:var(--bg3);color:var(--text3);border-color:var(--border)}
+.lrow .why{font-size:12.5px;color:var(--red-ink);margin-top:3px}
+.lamask .modal{max-width:440px}
+@media(max-width:760px){
+  .lamgrid{grid-template-columns:minmax(0,1fr) 96px}
+  .lamgrid .fld:first-child{grid-column:1/-1}
+  .lamrow2{flex-direction:column;align-items:stretch}
+}
 .dropnote{margin:0 0 14px;padding:10px 12px;border-radius:10px;background:var(--gold-soft);border:1px solid var(--gold-line);color:var(--gold-ink);font-size:13px;font-weight:600}
 @media(max-width:760px){
   .h-tools{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
@@ -450,7 +476,91 @@ async function delFill(f,btn){
   try{ await S.remove("fills",f.id); HIST=(HIST||[]).filter(x=>x.id!==f.id); paintHist(); toast("ลบแล้ว"); }
   catch(e){ toast(e.message||"ลบไม่สำเร็จ"); btn.disabled=false; }
 }
-function renderLam(){ $("#viewLam").innerHTML=`<div class="empty soon">คำขอเอกสารเคลือบ จะแสดงที่นี่</div>`; }
+/* ───── แท็บขอเคลือบ ─────
+   สาขาส่งคำขอ → ส่วนกลางอนุมัติ/ไม่อนุมัติ → กำลังทำ → ส่งแล้ว → สาขากดได้รับ
+   ทุกครั้งที่เปลี่ยนสถานะส่ง expect {status เดิม} อีกเครื่องเปลี่ยนไปก่อน = ไม่ทับ แจ้งให้รู้ แล้วโหลดใหม่ */
+const LAM_ST={pending:"รออนุมัติ",approved:"อนุมัติแล้ว",making:"กำลังทำ",sent:"ส่งแล้ว",received:"ได้รับแล้ว",rejected:"ไม่อนุมัติ",cancelled:"ยกเลิก"};
+const LAM_BTN={approved:"อนุมัติ",rejected:"ไม่อนุมัติ",making:"เริ่มทำ",sent:"ส่งแล้ว",cancelled:"ยกเลิกคำขอ",received:"ได้รับแล้ว"};
+let LAM_F="", LAM_BRAND="", LAM_SIZE="";
+const lamHQ=()=>!isBranch()&&(can("lam-manage")||can("lam-view"));
+const lamCfg=()=>{ const c=CFG(); return {sizes:(c.lamSizes&&c.lamSizes.length)?c.lamSizes:["A4","A3"], max:Number(c.lamMaxQty)>0?Number(c.lamMaxQty):20}; };
+const REQS=()=>S.all("requests").sort((a,b)=>String(b.at||"").localeCompare(String(a.at||"")));
+function lamPending(){ return lamHQ()?REQS().filter(r=>r.status==="pending").length:0; }
+function renderLam(){
+  const v=$("#viewLam"), cfg=lamCfg();
+  if(!LAM_SIZE||!cfg.sizes.includes(LAM_SIZE)) LAM_SIZE=cfg.sizes[0];
+  let form="";
+  if(isBranch()&&can("lam-request")){
+    const keep=v.querySelector("#lamTpl")?{tpl:$("#lamTpl").value,qty:$("#lamQty").value,note:$("#lamNote").value}:null;
+    const tp=visibleTpls().filter(t=>t.laminate&&!t.hidden);
+    form=`<div class="lamform"><h4>ขอเอกสารเคลือบจากส่วนกลาง</h4>${tp.length?`
+      <div class="lamgrid"><div class="fld"><label for="lamTpl">เอกสาร</label><select id="lamTpl"><option value="">เลือกเอกสาร</option>${tp.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")}</select></div>
+        <div class="fld"><label for="lamQty">จำนวน <small>แผ่น</small></label><input id="lamQty" type="number" inputmode="numeric" min="1" max="${cfg.max}" value="1"></div>
+        <div class="fld"><label>ขนาด</label><div class="lamsize" role="group" aria-label="ขนาด">${cfg.sizes.map(z=>`<button type="button" data-size="${esc(z)}" aria-pressed="${z===LAM_SIZE}">${esc(z)}</button>`).join("")}</div></div></div>
+      <div class="lamrow2"><div class="fld"><label for="lamNote">หมายเหตุ</label><input id="lamNote" maxlength="200" placeholder="เช่น ติดหน้าครัว ของเดิมขาด"></div><button type="button" class="btn" id="lamSend">ส่งคำขอ</button></div>`
+      :`<div class="muted">ยังไม่มีเอกสารที่เปิดให้ขอเคลือบ</div>`}</div>`;
+    v.dataset.keep=keep?JSON.stringify(keep):"";
+  }
+  const hq=lamHQ(), mg=hq&&can("lam-manage");
+  let list=REQS().filter(r=>hq||r.branch===Hub.branchCode());
+  const counts={}; list.forEach(r=>{ counts[r.status]=(counts[r.status]||0)+1; });
+  const brands=hq?[...new Set(list.map(r=>Branches.brandOf(r.branch)).filter(Boolean))]:[];
+  if(LAM_BRAND) list=list.filter(r=>Branches.brandOf(r.branch)===LAM_BRAND);
+  if(LAM_F) list=list.filter(r=>r.status===LAM_F);
+  const chips=["","pending","approved","making","sent","received","rejected","cancelled"].filter(k=>!k||counts[k]);
+  const head=`<div class="lamst" role="group" aria-label="สถานะ">${chips.map(k=>`<button type="button" class="cat" data-st="${k}" aria-pressed="${LAM_F===k}">${k?LAM_ST[k]:"ทั้งหมด"} <em>${k?counts[k]:Object.values(counts).reduce((a,b)=>a+b,0)}</em></button>`).join("")}
+    ${hq&&brands.length>1?`<select id="lamBrand" aria-label="แบรนด์"><option value="">ทุกแบรนด์</option>${brands.map(b=>`<option value="${esc(b)}"${b===LAM_BRAND?" selected":""}>${esc(Branches.brandName(b))}</option>`).join("")}</select>`:""}</div>`;
+  const role=isBranch()?"branch":"hq";
+  const rows=list.map(r=>{ const last=(r.statusLog||[]).slice(-1)[0]||{}, d=new Date(r.at);
+    const acts=(isBranch()?r.branch===Hub.branchCode():mg)?C.nextStatuses(r,role):[];
+    return `<div class="hrow lrow" data-id="${esc(r.id)}"><div><div class="t">${esc(r.tplName||(S.get("templates",r.tpl)||{}).name||"เอกสาร")} <small>${esc(r.size||"")} × ${esc(r.qty)} แผ่น</small></div>
+      <div class="m"><span class="st ${esc(r.status)}">${esc(LAM_ST[r.status]||r.status)}</span>${hq?`<span><b>${esc(r.branch)}</b> ${esc(r.branchName||Branches.nameOf(r.branch)||"")}</span>`:""}
+        <span>ขอเมื่อ ${isNaN(d)?"-":esc(HubMod.fmtDMY(HubMod.localDate(d)))}</span>${last.at&&last.s!=="pending"?`<span>${esc(LAM_ST[last.s]||last.s)} ${esc(HubMod.fmtDMY(HubMod.localDate(new Date(last.at))))}${last.by?" โดย "+esc(last.by):""}</span>`:""}${r.note?`<span>หมายเหตุ: ${esc(r.note)}</span>`:""}</div>
+      ${last.reason?`<div class="why">เหตุผล: ${esc(last.reason)}</div>`:""}</div>
+      <div class="a">${acts.map(to=>`<button type="button" class="btn sm${to==="rejected"||to==="cancelled"?" danger":to==="approved"||to==="received"?"":" ghost"}" data-to="${to}">${LAM_BTN[to]}</button>`).join("")}</div></div>`; }).join("");
+  v.innerHTML=form+head+(rows?`<div class="hlist">${rows}</div>`:`<div class="empty">${LAM_F||LAM_BRAND?"ไม่มีคำขอในสถานะนี้":hq?"ยังไม่มีคำขอเคลือบจากสาขา":"ยังไม่มีคำขอเคลือบของสาขานี้"}</div>`);
+  const keep=v.dataset.keep?JSON.parse(v.dataset.keep):null;
+  if(keep&&$("#lamTpl")){ $("#lamTpl").value=keep.tpl; $("#lamQty").value=keep.qty; $("#lamNote").value=keep.note; }
+}
+$("#viewLam").addEventListener("click",async e=>{
+  const sz=e.target.closest("[data-size]"); if(sz){ LAM_SIZE=sz.dataset.size; document.querySelectorAll(".lamsize [data-size]").forEach(b=>b.setAttribute("aria-pressed",b===sz)); return; }
+  const st=e.target.closest("[data-st]"); if(st){ LAM_F=st.dataset.st; renderLam(); return; }
+  if(e.target.closest("#lamSend")) return lamSend(e.target.closest("#lamSend"));
+  const b=e.target.closest("[data-to]"); if(b){ const r=S.get("requests",b.closest(".lrow").dataset.id); if(r) lamMove(r,b.dataset.to,b); }
+});
+$("#viewLam").addEventListener("change",e=>{ if(e.target.id==="lamBrand"){ LAM_BRAND=e.target.value; renderLam(); } });
+async function lamSend(btn){
+  const cfg=lamCfg(), t=S.get("templates",$("#lamTpl").value), qty=Number($("#lamQty").value);
+  if(!t) return toast("เลือกเอกสารที่จะขอเคลือบก่อน");
+  if(!Number.isInteger(qty)||qty<1||qty>cfg.max) return toast(`จำนวนต้องเป็น 1 ถึง ${cfg.max} แผ่น`);
+  const ver=C.currentVersion(t), now=new Date().toISOString();
+  const rec={branch:Hub.branchCode(),branchName:Hub.branchName(),tpl:t.id,tplName:t.name,v:ver?ver.v:null,qty,size:LAM_SIZE,note:$("#lamNote").value.trim(),
+    status:"pending",statusLog:[{s:"pending",at:now,by:ME()}],at:now,by:ME()};
+  btn.disabled=true; btn.textContent="กำลังส่ง…";
+  try{ await S.set("requests",C.newId("r"),rec); $("#viewLam").dataset.keep=""; $("#lamQty").value="1"; $("#lamNote").value=""; $("#lamTpl").value=""; renderAll(); toast("ส่งคำขอแล้ว รอส่วนกลางอนุมัติ"); }
+  catch(e){ toast(e.message||"ส่งคำขอไม่สำเร็จ"); }
+  finally{ const b=$("#lamSend"); if(b){ b.disabled=false; b.textContent="ส่งคำขอ"; } }
+}
+/* ถามเหตุผล (ไม่อนุมัติ) · คืนข้อความ หรือ null ถ้ากดยกเลิก · ปิดไม่ได้ถ้ายังว่าง */
+function askReason(){ return new Promise(res=>{
+  const m=document.createElement("div"); m.className="mask lamask";
+  m.innerHTML=`<div class="modal"><div class="modal-head"><h3>ไม่อนุมัติคำขอ</h3><button class="modal-x" type="button" data-x aria-label="ปิด">×</button></div>
+    <div class="modal-body"><div class="fld" style="margin:0"><label for="lamWhy">เหตุผล <small>สาขาจะเห็นข้อความนี้</small></label><textarea id="lamWhy" maxlength="200" rows="3"></textarea></div></div>
+    <div class="modal-foot actions"><button type="button" class="btn ghost" data-x>ยกเลิก</button><button type="button" class="btn danger" data-ok>ไม่อนุมัติ</button></div></div>`;
+  $("#modalHost").appendChild(m);
+  m.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>{ m.remove(); res(null); });
+  $("[data-ok]",m).onclick=()=>{ const t=$("#lamWhy",m).value.trim(); if(!t){ toast("ต้องใส่เหตุผลที่ไม่อนุมัติ"); $("#lamWhy",m).focus(); return; } m.remove(); res(t); };
+  setTimeout(()=>$("#lamWhy",m).focus(),30); }); }
+async function lamMove(r,to,btn){
+  let reason="";
+  if(to==="rejected"){ reason=await askReason(); if(reason==null) return; }
+  if(to==="cancelled"&&!confirm("ยกเลิกคำขอนี้?")) return;
+  let patch;
+  try{ patch=C.applyStatus(r,to,{by:ME(),reason},isBranch()?"branch":"hq"); }catch(e){ return toast(e.message); }
+  btn.disabled=true;
+  try{ await S.update("requests",r.id,patch,{status:r.status}); renderAll(); toast(LAM_ST[to]); }
+  catch(e){ toast(e.message||"บันทึกไม่สำเร็จ"); if(e.code==="conflict") S.refresh(true).catch(()=>{}).then(()=>renderAll()); else btn.disabled=false; }
+}
 function renderAdmin(){ $("#viewAdmin").innerHTML=`<div class="empty soon">จัดการแบบฟอร์ม จะแสดงที่นี่</div>`; }
 
 function stat(){
@@ -459,6 +569,7 @@ function stat(){
 }
 function paintTabs(){
   $("#tabLam").classList.toggle("hide",!(can("lam-request")||can("lam-view")||can("lam-manage")));
+  { const n=lamPending(); $("#tabLam").textContent="ขอเคลือบ"+(n?` (${n})`:""); }
   $("#tabAdmin").classList.toggle("hide",!can("manage"));
 }
 function renderAll(){ stat(); paintTabs(); renderDocs(); if(TAB==="hist") renderHist(); if(TAB==="lam") renderLam(); if(TAB==="admin") renderAdmin(); }
