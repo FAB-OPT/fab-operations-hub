@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>คลังเอกสาร · FAB Operations Hub</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="hub-mod.css?v=20261020a">
+<style>
+/* คลังเอกสาร: แบบฟอร์มบริษัท กรอกแล้วพิมพ์ / โหลด · ประวัติ · ขอเคลือบ · จัดการ
+   ส่วนกลาง (ปุ่ม ช่องกรอก หน้าต่าง แจ้งเตือน) อยู่ที่ hub-mod.css */
+.shell{max-width:1120px}
+.dl-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:18px 0 10px}
+.dl-tools .q{flex:1 1 260px;min-width:0;position:relative}
+.dl-tools .q input{padding-left:36px}
+.dl-tools .q svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:16px;height:16px;stroke:var(--text3);fill:none;stroke-width:2}
+.dl-cats{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px 0 6px;margin:0 0 6px}
+.dl-cats::-webkit-scrollbar{display:none}
+.cat{flex:none;display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:99px;border:1px solid var(--border);background:var(--bg2);
+  font-weight:700;font-size:13px;color:var(--text2);white-space:nowrap;min-height:36px}
+.cat:hover{border-color:var(--border2);color:var(--text)}
+.cat[aria-pressed="true"]{background:var(--text);border-color:var(--text);color:#fff}
+.cat em{font-style:normal;opacity:.6;font-variant-numeric:tabular-nums}
+.dl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.dl-card{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:15px 16px 14px;display:flex;flex-direction:column;gap:10px;min-width:0;transition:border-color .15s,box-shadow .15s}
+.dl-card:hover{border-color:var(--border2);box-shadow:var(--shadow-sm)}
+.dl-card.off{opacity:.62}
+.dl-top{display:flex;gap:12px;align-items:flex-start}
+.dl-ic{width:42px;height:50px;flex:none;border-radius:8px;border:1px solid var(--border);background:var(--bg3);position:relative;display:grid;place-items:end center;padding-bottom:6px;
+  font-size:10px;font-weight:800;letter-spacing:.04em;color:var(--text3)}
+.dl-ic::before{content:"";position:absolute;top:-1px;right:-1px;width:12px;height:12px;background:var(--bg);border-left:1px solid var(--border);border-bottom:1px solid var(--border);border-radius:0 8px 0 4px}
+.dl-ic.pdf{color:#b42318}.dl-ic.xlsx{color:#15803d}
+.dl-name{font-weight:800;font-size:15.5px;line-height:1.35;letter-spacing:-.01em;overflow-wrap:anywhere}
+.dl-sub{font-size:12.5px;color:var(--text3);margin-top:3px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.dl-sub .pill{padding:1px 8px;font-size:11.5px}
+.pill.hist{background:var(--green-soft);color:var(--green-ink);border-color:var(--green-line)}
+.pill.nohist{background:var(--bg3);color:var(--text3);border-color:var(--border)}
+.pill.hid{background:var(--red-soft);color:var(--red-ink);border-color:var(--red-line)}
+.dl-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto}
+.dl-acts .btn{flex:1 1 auto}
+.soon{margin-top:18px}
+
+/* ประวัติ */
+.h-tools{display:grid;grid-template-columns:minmax(0,1.6fr) repeat(3,minmax(0,1fr));gap:10px;margin:18px 0 6px;align-items:end}
+.h-tools .fld{margin:0}
+.h-tools .fld label{font-size:12px}
+.h-sum{font-size:12.5px;color:var(--text3);margin:8px 2px 10px;font-weight:600}
+.hlist{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg);overflow:hidden}
+.hrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--border)}
+.hrow:last-child{border-bottom:0}
+.hrow .t{font-weight:800;font-size:14.5px;line-height:1.35;overflow-wrap:anywhere}
+.hrow .t small{font-weight:600;color:var(--text3);font-size:12.5px;margin-left:6px}
+.hrow .m{font-size:12.5px;color:var(--text3);margin-top:2px;display:flex;flex-wrap:wrap;gap:2px 10px}
+.hrow .m b{color:var(--text2);font-weight:700}
+.hrow .a{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.hview .modal-body{padding:16px 20px}
+.hview .pv{background:#fff;border:1px solid var(--border);border-radius:10px;overflow:auto;max-height:calc(100vh - 260px);position:relative;min-height:160px}
+.hview .pv canvas{display:block;width:100%;height:auto}
+.hview .pvmsg{padding:40px 16px;text-align:center;color:var(--text3);font-size:13px}
+/* ขอเคลือบ */
+.lamform{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:16px;margin:18px 0 6px}
+.lamform h4{font-size:15px;font-weight:800;margin:0 0 12px}
+.lamgrid{display:grid;grid-template-columns:minmax(0,2fr) 110px minmax(0,1fr);gap:12px;align-items:end}
+.lamgrid .fld{margin:0}
+.lamsize{display:flex;gap:6px}
+.lamsize button{flex:1;min-height:42px;border-radius:10px;border:1px solid var(--border);background:var(--bg2);font-weight:800;color:var(--text2)}
+.lamsize button[aria-pressed="true"]{background:var(--gold-soft);border-color:var(--gold-line);color:var(--gold-ink)}
+.lamrow2{display:flex;gap:12px;align-items:flex-end;margin-top:12px}
+.lamrow2 .fld{flex:1;margin:0}
+.lamst{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px 0 6px;margin:14px 0 4px;align-items:center}
+.lamst::-webkit-scrollbar{display:none}
+.lamst select{width:auto;min-height:36px;padding:6px 32px 6px 12px;font-size:13px;margin-left:auto;flex:none}
+.lrow .st{display:inline-flex;align-items:center;gap:5px;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:800;border:1px solid transparent;white-space:nowrap}
+.st.pending{background:var(--gold-soft);color:var(--gold-ink);border-color:var(--gold-line)}
+.st.approved,.st.making{background:#eef4ff;color:#1e4fb8;border-color:#c9dafc}
+.st.sent{background:#f3edff;color:#5b34b5;border-color:#ddd0fb}
+.st.received{background:var(--green-soft);color:var(--green-ink);border-color:var(--green-line)}
+.st.rejected,.st.cancelled{background:var(--bg3);color:var(--text3);border-color:var(--border)}
+.lrow .why{font-size:12.5px;color:var(--red-ink);margin-top:3px}
+.lamask .modal{max-width:440px}
+@media(max-width:760px){
+  .lamgrid{grid-template-columns:minmax(0,1fr) 96px}
+  .lamgrid .fld:first-child{grid-column:1/-1}
+  .lamrow2{flex-direction:column;align-items:stretch}
+}
+/* จัดการ */
+.a-tools{display:flex;gap:10px;align-items:center;margin:18px 0 12px}
+.arow .flags{display:inline-flex;gap:5px;flex-wrap:wrap}
+.arow .flags .pill{padding:1px 8px;font-size:11.5px}
+.pill.lam{background:#eef4ff;color:#1e4fb8;border-color:#c9dafc}
+.tform .modal,.vform .modal{max-width:560px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chips button{padding:7px 12px;border-radius:99px;border:1px solid var(--border);background:var(--bg2);font-weight:700;font-size:13px;color:var(--text2);min-height:36px}
+.chips button[aria-pressed="true"]{background:var(--gold-soft);border-color:var(--gold-line);color:var(--gold-ink)}
+.sw{display:flex;gap:10px;align-items:flex-start;padding:11px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg2);margin:0 0 10px;cursor:pointer}
+.sw input{width:20px;height:20px;accent-color:var(--gold);flex:none;margin-top:1px}
+.sw b{display:block;font-size:14px}
+.sw small{display:block;color:var(--text3);font-size:12.5px;font-weight:500;margin-top:2px}
+.kwarn .modal{max-width:460px}
+.kwarn p{font-size:14px;line-height:1.6;color:var(--text2)}
+.kwarn p b{color:var(--red-ink)}
+/* ตัววางช่อง */
+.fe.mask{padding:12px}
+.fe .modal{max-width:1400px;display:flex;flex-direction:column;height:calc(100vh - 24px)}
+.fe .modal-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:minmax(0,1fr);gap:0;padding:0;overflow:hidden}
+.fe-stage{overflow:auto;padding:14px 18px;min-width:0;background:var(--bg3)}
+.fe-hint{font-size:12.5px;color:var(--text3);font-weight:600;margin:0 0 8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.fe-hint .narrow{display:none}
+.fe-hint select{width:auto;min-height:0;padding:5px 30px 5px 10px;font-size:13px}
+.fe-page{position:relative;background:#fff;box-shadow:var(--shadow-sm);border:1px solid var(--border);user-select:none;-webkit-user-select:none;touch-action:none;cursor:crosshair;max-width:900px;margin:0 auto}
+.fe-page canvas{display:block;width:100%;height:auto;pointer-events:none}
+.fe-box{position:absolute;border:1.5px solid rgba(234,88,12,.85);background:rgba(234,88,12,.10);cursor:move;font-size:11px;font-weight:700;color:var(--gold-ink);overflow:hidden;white-space:nowrap;padding:0 3px;line-height:1.4}
+.fe-box.on{border-color:#1e4fb8;background:rgba(30,79,184,.12);color:#1e4fb8;z-index:2}
+.fe-box i{position:absolute;right:-1px;bottom:-1px;width:12px;height:12px;background:currentColor;cursor:nwse-resize;border-radius:2px 0 0 0}
+.fe-side{border-left:1px solid var(--border);display:flex;flex-direction:column;min-height:0;background:var(--bg2)}
+.fe-list{padding:12px 14px;border-bottom:1px solid var(--border);max-height:38%;overflow:auto;display:flex;flex-direction:column;gap:4px}
+.fe-list button{display:flex;gap:8px;align-items:center;text-align:left;padding:7px 10px;border-radius:9px;font-size:13px;font-weight:700;color:var(--text2);border:1px solid transparent}
+.fe-list button:hover{background:var(--bg3)}
+.fe-list button.on{background:#eef4ff;border-color:#c9dafc;color:#1e4fb8}
+.fe-list button code{font-size:11.5px;color:var(--text3);font-weight:600;margin-left:auto}
+.fe-props{padding:14px;overflow:auto;flex:1;min-height:0}
+.fe-props .f2{gap:10px}
+.fe-props .fld{margin:0 0 11px}
+.fe-props .grow-row{display:grid;grid-template-columns:62px 62px minmax(0,1fr) 34px;gap:6px;margin-bottom:6px}
+.fe-props .ofl{display:flex;flex-wrap:wrap;gap:6px}
+.fe-props .ofl label{display:flex;gap:6px;align-items:center;font-weight:600;margin:0;padding:6px 9px;border:1px solid var(--border);border-radius:8px}
+.fe-lock{margin:8px 10px 0;padding:8px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--border);font-size:12.5px;font-weight:600;color:var(--text2)}
+.fe-errs{flex-basis:100%;color:var(--red-ink);font-size:13px;font-weight:600}
+.fe-errs:empty{display:none}
+.fe-errs ul{margin:0;padding-left:18px}
+.fe .modal-foot{flex-wrap:wrap}
+@media(max-width:900px){
+  .fe .modal{height:auto;max-height:calc(100vh - 24px)}
+  .fe .modal-body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;overflow-y:auto}
+  .fe-page{touch-action:pan-x pan-y}
+  .fe-stage{overflow:visible}
+  .fe-hint .wide{display:none}
+  .fe-hint .narrow{display:inline}
+  .fe-side{border-left:0;border-top:1px solid var(--border)}
+  .fe-list{max-height:none}
+}
+.dropnote{margin:0 0 14px;padding:10px 12px;border-radius:10px;background:var(--gold-soft);border:1px solid var(--gold-line);color:var(--gold-ink);font-size:13px;font-weight:600}
+@media(max-width:760px){
+  .h-tools{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .h-tools .q{grid-column:1/-1}
+  .hrow{grid-template-columns:minmax(0,1fr)}
+  .hrow .a{justify-content:flex-start}
+}
+
+/* หน้าต่างกรอกฟอร์ม: ช่องกรอกซ้าย · ตัวอย่าง PDF ขวา */
+/* จอกว้าง: หน้าต่างสูงไม่เกินจอ ปุ่มบันทึกอยู่ในจอเสมอ · ช่องกรอกกับตัวอย่างเลื่อนแยกกัน */
+.modal.dlf{max-width:1120px;display:flex;flex-direction:column;max-height:calc(100vh - 48px)}
+.dlf .modal-body{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:18px;padding:0;background:var(--bg3);flex:1;min-height:0;overflow:hidden}
+.dlf.noprev .modal-body{grid-template-columns:minmax(0,1fr)}
+.dlf-form{padding:18px 20px;min-width:0;min-height:0;overflow-y:auto}
+.dlf-prev{padding:18px 20px 18px 0;min-width:0;min-height:0;display:flex;flex-direction:column;gap:8px}
+.dlf-prev .pv{background:#fff;border:1px solid var(--border);border-radius:10px;overflow:hidden;box-shadow:var(--shadow-sm);position:relative;min-height:200px;flex:1;overflow:auto}
+.dlf-prev canvas{display:block;width:100%;height:auto}
+.dlf-prev .pvh{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text3);font-weight:700}
+.dlf-prev .pvh select{width:auto;min-height:0;padding:5px 30px 5px 10px;font-size:13px}
+.dlf-prev .busy{position:absolute;top:8px;right:10px;font-size:12px;color:var(--text3);background:rgba(255,255,255,.9);padding:2px 8px;border-radius:99px}
+.dlf-prev .pvmsg{padding:40px 16px;text-align:center;color:var(--text3);font-size:13px}
+.fld{margin:0 0 13px}
+.fld label{display:flex;gap:6px;align-items:baseline}
+.fld label small{font-weight:600;color:var(--text3)}
+.fld input[readonly]{background:var(--bg3);color:var(--text);font-weight:700}
+.fld .ferr{font-size:12px;color:var(--red);font-weight:700;margin-top:4px;min-height:0}
+.fld.bad input{border-color:var(--red)}
+.fld.chk{display:flex;align-items:center;gap:10px;background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+.fld.chk input{width:20px;height:20px;accent-color:var(--gold);flex:none}
+.fld.chk label{margin:0;font-size:14px;color:var(--text)}
+.dlf-meta{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid var(--border)}
+.dlf-meta .fld{margin:0}
+.dlf-meta .full{grid-column:1/-1}
+.dlf-foot{align-items:center}
+.dlf-foot .note{margin-right:auto;font-size:12.5px;color:var(--text3);font-weight:600}
+.dlf-foot .note.hist{color:var(--green-ink)}
+.pvbtn{display:none}
+.dlf .modal-head h3{margin-right:auto}
+.dlf .modal-head{justify-content:flex-start}
+@media(max-width:860px){
+  .modal.dlf{max-height:none}
+  .dlf .modal-body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;overflow:visible}
+  .dlf-form{overflow:visible}
+  .dlf-prev .pv{flex:none;overflow:hidden}
+  .dlf-prev{padding:0 16px 16px;display:none}
+  .dlf.showprev .dlf-prev{display:flex}
+  .pvbtn{display:inline-flex}
+}
+@media(max-width:560px){
+  .dl-grid{grid-template-columns:minmax(0,1fr)}
+  .dlf-form{padding:16px}
+  .dlf-meta{grid-template-columns:minmax(0,1fr)}
+  .dlf-foot{flex-wrap:wrap}
+  .dlf-foot .note{flex-basis:100%;margin:0 0 2px}
+}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand"><div class="logo-wrap"><img src="../logo.png" alt="FAB"></div>
+    <div class="brand-text"><div class="t-title">คลังเอกสาร</div><div class="t-sub">FAB Operations &amp; Training Hub</div></div></div>
+  <div class="spacer"></div>
+  <span class="userchip admin" id="me">-</span>
+  <button class="btn-back" id="backBtn" title="กลับหน้าหลัก"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M15 18l-6-6 6-6"/></svg><span class="bt-label">กลับหน้าหลัก</span></button>
+</div>
+
+<div class="shell">
+  <div class="pagehead">
+    <div class="ph-eyebrow">แบบฟอร์มบริษัท · ฉบับล่าสุดที่เดียว</div>
+    <div class="ph-title">คลังเอกสาร</div>
+    <div class="ph-sub" id="note">กำลังเชื่อมต่อ…</div>
+  </div>
+  <div class="segbar" role="tablist">
+    <button class="tab" id="tabDocs" role="tab" aria-selected="true">เอกสาร</button>
+    <button class="tab" id="tabHist" role="tab" aria-selected="false">ประวัติ</button>
+    <button class="tab hide" id="tabLam" role="tab" aria-selected="false">ขอเคลือบ</button>
+    <button class="tab hide" id="tabAdmin" role="tab" aria-selected="false">จัดการ</button>
+  </div>
+  <div id="viewDocs">
+    <div class="dl-tools">
+      <label class="q" aria-label="ค้นหาแบบฟอร์ม"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        <input id="dlQ" type="search" placeholder="ค้นชื่อฟอร์ม หรือหมวด" autocomplete="off"></label>
+    </div>
+    <div class="dl-cats" id="dlCats" role="group" aria-label="หมวดเอกสาร"></div>
+    <div class="dl-grid" id="dlGrid"></div>
+  </div>
+  <div id="viewHist" class="hide"></div>
+  <div id="viewLam" class="hide"></div>
+  <div id="viewAdmin" class="hide"></div>
+</div>
+
+<div id="modalHost"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.53.0/dist/umd/supabase.js"></script>
+<script src="hub-sync.js?v=20261214a"></script>
+<script src="hub-docstore.js?v=20261215a"></script>
+<script src="doc-library-core.js?v=20261215a"></script>
+<script src="doc-library-render.js?v=20261215a"></script>
+<script>
+"use strict";
+const {Hub, Cfg, Branches} = HubMod;
+const C = window.DLCore, R = window.DLRender;
+/* window.DL_STORE = ที่เก็บจำลองสำหรับทดสอบ (เมธอดเดียวกับ HubMod.Store) */
+const S = window.DL_STORE || new HubMod.Store("dl", {mirror:false});
+const $=(s,r=document)=>r.querySelector(s);
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const today=()=>HubMod.localDate();
+const dmyAt=iso=>iso?HubMod.fmtDMY(HubMod.localDate(new Date(iso))):"";
+function toast(t){document.querySelectorAll(".toast").forEach(x=>x.remove());
+  const e=document.createElement("div");e.className="toast";e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),3200);}
+
+/* สิทธิ์: ค่าตั้งต้นต้องตรงกับ PERM_SYSTEMS.doclibrary ในฮับ */
+const PERM_KEY="doclibrary";
+const ALL=["admin","coo","vp","bzm","support","branch"];
+const PERM_DEFAULTS={ "view":ALL, "fill":ALL, "history-all":["admin","support","coo","vp","bzm"],
+  "lam-request":["branch"], "lam-manage":["admin"], "lam-view":["admin","support","coo","vp"], "manage":["admin"] };
+const can=a=>HubMod.can(PERM_KEY,a,PERM_DEFAULTS);
+
+let TAB="docs", CAT="";
+const ME=()=>Hub.fullName();
+const TPLS=()=>S.all("templates");
+const CFG=()=>S.get("config","main")||{};
+const isBranch=()=>Hub.isBranch();
+
+/* ฟอร์มที่ผู้ใช้นี้เห็น: ซ่อน = เฉพาะคนจัดการ · กำหนดแบรนด์ = สาขาแบรนด์นั้น */
+function visibleTpls(){
+  const mg=can("manage"), br=isBranch()?Branches.brandOf(Hub.branchCode()):"";
+  return TPLS().filter(t=>C.currentVersion(t)).filter(t=>{
+    if(t.hidden&&!mg) return false;
+    if(isBranch()&&(t.brands||[]).length&&!(t.brands||[]).includes(br)) return false;
+    return true;
+  }).sort((a,b)=>String(a.category||"").localeCompare(String(b.category||""),"th")||String(a.name||"").localeCompare(String(b.name||""),"th"));
+}
+function catsOf(list){ const order=(CFG().categories||[]); const seen=[...new Set(list.map(t=>t.category||"อื่น ๆ"))];
+  return seen.sort((a,b)=>{ const ia=order.indexOf(a), ib=order.indexOf(b); return (ia<0?999:ia)-(ib<0?999:ib)||a.localeCompare(b,"th"); }); }
+
+/* ───── แท็บเอกสาร ───── */
+function renderDocs(){
+  const all=visibleTpls(), q=($("#dlQ").value||"").trim().toLowerCase();
+  const cats=catsOf(all); if(CAT&&!cats.includes(CAT)) CAT="";
+  $("#dlCats").innerHTML=`<button type="button" class="cat" data-cat="" aria-pressed="${!CAT}">ทั้งหมด <em>${all.length}</em></button>`
+    +cats.map(c=>`<button type="button" class="cat" data-cat="${esc(c)}" aria-pressed="${CAT===c}">${esc(c)} <em>${all.filter(t=>(t.category||"อื่น ๆ")===c).length}</em></button>`).join("");
+  const list=all.filter(t=>(!CAT||(t.category||"อื่น ๆ")===CAT)&&(!q||[t.name,t.category].join(" ").toLowerCase().includes(q)));
+  const g=$("#dlGrid");
+  if(!all.length){ g.innerHTML=`<div class="empty" style="grid-column:1/-1">ยังไม่มีแบบฟอร์มในคลัง${can("manage")?"<br>เพิ่มแบบฟอร์มได้ที่แท็บ “จัดการ”":""}</div>`; return; }
+  if(!list.length){ g.innerHTML=`<div class="empty" style="grid-column:1/-1">ไม่พบแบบฟอร์มที่ตรงกับ “${esc(q||CAT)}”</div>`; return; }
+  const fillOk=can("fill");
+  g.innerHTML=list.map(t=>{ const v=C.currentVersion(t), pdf=!!v.pdfFileId, xl=!!v.xlsxFileId, kind=pdf?"pdf":"xlsx";
+    const btns=[];
+    if(fillOk&&pdf) btns.push(`<button type="button" class="btn sm" data-act="fill">กรอกแล้วพิมพ์</button>`);
+    if(fillOk&&xl) btns.push(`<button type="button" class="btn sm${pdf?" ghost":""}" data-act="fill-x">กรอกแล้วโหลด Excel</button>`);
+    if(pdf&&xl){ btns.push(`<button type="button" class="btn sm ghost" data-act="blank">ฉบับเปล่า PDF</button>`); btns.push(`<button type="button" class="btn sm ghost" data-act="blank-x">ฉบับเปล่า Excel</button>`); }
+    else btns.push(`<button type="button" class="btn sm ghost" data-act="${pdf?"blank":"blank-x"}">ฉบับเปล่า</button>`);
+    return `<article class="dl-card${t.hidden?" off":""}" data-tpl="${esc(t.id)}">
+      <div class="dl-top"><div class="dl-ic ${kind}" aria-hidden="true">${pdf&&xl?"PDF+X":pdf?"PDF":"XLSX"}</div>
+        <div class="grow"><div class="dl-name">${esc(t.name)}</div>
+          <div class="dl-sub"><span>${esc(t.category||"อื่น ๆ")}</span><span>·</span><span>v${esc(v.v)} · แก้ล่าสุด ${esc(dmyAt(v.at)||"-")}</span>
+            ${t.keepHistory?`<span class="pill hist">เก็บประวัติ</span>`:""}${t.hidden?`<span class="pill hid">ซ่อนอยู่</span>`:""}</div></div></div>
+      <div class="dl-acts">${btns.join("")}</div></article>`; }).join("");
+}
+$("#dlGrid").addEventListener("click",e=>{
+  const b=e.target.closest("button[data-act]"); if(!b) return;
+  const t=S.get("templates",b.closest(".dl-card").dataset.tpl); if(!t) return;
+  const a=b.dataset.act;
+  if(a==="fill") fillDialog(t,"pdf");
+  else if(a==="fill-x") fillDialog(t,"xlsx");
+  else blank(t,a==="blank"?"pdf":"xlsx",b);
+});
+$("#dlCats").addEventListener("click",e=>{ const b=e.target.closest("[data-cat]"); if(!b) return; CAT=b.dataset.cat; renderDocs(); });
+$("#dlQ").addEventListener("input",renderDocs);
+
+const FILEB=new Map();
+const getBytes=id=>FILEB.has(id)?Promise.resolve(FILEB.get(id)):S.fetchFile(id).then(b=>{ FILEB.set(id,b); return b; });
+function fileName(t,ext,code){ const base=String(t.name||"form").replace(/[\\/:*?"<>|]+/g," ").trim().slice(0,60);
+  return base+(code?"-"+code:"")+"-"+today()+"."+ext; }
+async function blank(t,kind,btn){
+  const v=C.currentVersion(t), id=kind==="pdf"?v.pdfFileId:v.xlsxFileId; if(!id) return;
+  const o=btn.textContent; btn.disabled=true; btn.textContent="กำลังโหลด…";
+  try{ const bytes=await getBytes(id);
+    R.download(new Blob([bytes],{type:kind==="pdf"?"application/pdf":R.XLSX_MIME}),fileName(t,kind==="pdf"?"pdf":"xlsx")); }
+  catch(e){ toast(e.message||"โหลดไฟล์ไม่สำเร็จ"); }
+  finally{ btn.disabled=false; btn.textContent=o; }
+}
+
+/* ───── หน้าต่างกรอกฟอร์ม ───── */
+function fillerName(){ try{ return localStorage.getItem("dl_filler")||""; }catch(e){ return ""; } }
+function setFiller(n){ try{ localStorage.setItem("dl_filler",n); }catch(e){} }
+function fieldHtml(f){
+  const id="dlk_"+f.key, comp=C.isComputed(f);
+  const lab=esc(f.label||f.key), mm=f.type==="number"&&(f.min!=null&&f.min!==""||f.max!=null&&f.max!=="")
+    ?` <small>(${f.min!=null&&f.min!==""?esc(f.min):"…"} ถึง ${f.max!=null&&f.max!==""?esc(f.max):"…"})</small>`:"";
+  if(f.type==="check") return `<div class="fld chk" data-k="${esc(f.key)}"><input type="checkbox" id="${id}" data-key="${esc(f.key)}"><label for="${id}">${lab}</label></div>`;
+  let inp;
+  if(comp) inp=`<input id="${id}" data-key="${esc(f.key)}" readonly tabindex="-1">`;
+  else if(f.type==="multiline") inp=`<textarea id="${id}" data-key="${esc(f.key)}" rows="3"></textarea>`;
+  else if(f.type==="date") inp=`<input id="${id}" type="date" data-key="${esc(f.key)}">`;
+  else if(f.type==="number") inp=`<input id="${id}" type="number" inputmode="decimal" step="any" data-key="${esc(f.key)}">`;
+  else inp=`<input id="${id}" data-key="${esc(f.key)}" autocomplete="off">`;
+  return `<div class="fld" data-k="${esc(f.key)}"><label for="${id}">${lab}${mm}${comp?` <small>คำนวณให้</small>`:""}</label>${inp}<div class="ferr"></div></div>`;
+}
+function fillDialog(t,mode,preset){
+  const ver=C.currentVersion(t); if(!ver) return toast("ฟอร์มนี้ยังไม่มีไฟล์");
+  const fields=ver.fields||[], keep=!!t.keepHistory, pdfMode=mode==="pdf";
+  const hasPrev=!!ver.pdfFileId;
+  const m=document.createElement("div"); m.className="mask";
+  const box=document.createElement("div"); box.className="modal dlf"+(hasPrev?"":" noprev");
+  const brs=Branches.list();
+  box.innerHTML=`<div class="modal-head"><h3>${esc(t.name)} <span class="muted" style="font-weight:600">v${esc(ver.v)}</span></h3>
+      <button type="button" class="btn sm ghost pvbtn" data-pv>ดูตัวอย่าง</button><button class="modal-x" type="button" aria-label="ปิด">×</button></div>
+    <div class="modal-body"><div class="dlf-form">
+      <div class="dlf-meta">
+        ${isBranch()?"":`<div class="fld full"><label for="dlBranch">สาขา</label><select id="dlBranch"><option value="">เลือกสาขา</option>${brs.map(b=>`<option value="${esc(b.code)}">${esc(b.code+" "+b.name)}</option>`).join("")}</select></div>`}
+        <div class="fld full"><label for="dlFiller">ชื่อผู้กรอก <small>จำไว้ในเครื่องนี้</small></label><input id="dlFiller" maxlength="60" autocomplete="name"></div>
+      </div>
+      ${fields.length?fields.map(fieldHtml).join(""):`<div class="muted">ฟอร์มนี้ยังไม่มีช่องให้กรอก ใช้ปุ่มด้านล่างพิมพ์/โหลดฉบับเปล่าได้</div>`}
+    </div>${hasPrev?`<div class="dlf-prev"><div class="pvh"><span>ตัวอย่างหน้าที่พิมพ์</span><span class="grow"></span><select id="dlPage" class="hide" aria-label="หน้า"></select></div><div class="pv"><div class="pvmsg">กำลังโหลดฟอร์ม…</div></div></div>`:""}</div>
+    <div class="modal-foot actions dlf-foot"><span class="note${keep?" hist":""}">${keep?"บันทึกลงประวัติของสาขา แล้วค่อย"+(pdfMode?"พิมพ์":"โหลด"):"ฟอร์มนี้ไม่เก็บประวัติ"}</span>
+      <button type="button" class="btn ghost" data-x>ยกเลิก</button><button type="button" class="btn" id="dlSave">${keep?(pdfMode?"บันทึกและพิมพ์":"บันทึกและโหลด"):(pdfMode?"พิมพ์":"โหลด")}</button></div>`;
+  m.appendChild(box); $("#modalHost").appendChild(m);
+  const close=()=>{ m.remove(); document.removeEventListener("keydown",onKey); };
+  const onKey=e=>{ if(e.key==="Escape") close(); };
+  document.addEventListener("keydown",onKey);
+  $(".modal-x",box).onclick=close; $("[data-x]",box).onclick=close;
+  const pvb=$("[data-pv]",box); if(pvb){ if(!hasPrev) pvb.remove(); else pvb.onclick=()=>{ box.classList.toggle("showprev"); pvb.textContent=box.classList.contains("showprev")?"ซ่อนตัวอย่าง":"ดูตัวอย่าง"; if(box.classList.contains("showprev")){ schedule(0); setTimeout(()=>$(".dlf-prev",box).scrollIntoView({block:"start",behavior:"smooth"}),30); } }; }
+
+  const el=k=>box.querySelector(`[data-key="${CSS.escape(k)}"]`);
+  const dirty=new Set();
+  const branchCode=()=>isBranch()?Hub.branchCode():($("#dlBranch",box)||{}).value||"";
+  const branchName=()=>{ const c=branchCode(); return isBranch()?Hub.branchName():(c?Branches.nameOf(c):""); };
+  const ctx=()=>({branchName:branchName(),branchCode:branchCode(),filler:$("#dlFiller",box).value.trim(),todayISO:today()});
+  /* ค่าอัตโนมัติ: เติมให้ แก้เองได้ · แก้แล้วไม่ทับ */
+  function applyAuto(){ const c=ctx(); fields.forEach(f=>{ if(!f.auto||dirty.has(f.key)) return; const e=el(f.key); if(!e) return;
+    e.value=f.type==="date"&&f.auto==="today"?c.todayISO:C.autoValue(f.auto,c); }); }
+  function values(){ const v={}; fields.forEach(f=>{ if(C.isComputed(f)) return; const e=el(f.key); if(!e) return;
+    v[f.key]=f.type==="check"?e.checked:e.value; }); return v; }
+  function check(){ let bad=0; const v=values(), all=C.computeValues(fields,v);
+    fields.forEach(f=>{ const wrap=box.querySelector(`.fld[data-k="${CSS.escape(f.key)}"]`); if(!wrap) return;
+      if(C.isComputed(f)){ el(f.key).value=all[f.key]==null?"":all[f.key]; return; }
+      let err=""; if(f.type==="number") err=C.clampNumber(v[f.key],f).error;
+      const fe=$(".ferr",wrap); if(fe) fe.textContent=err; wrap.classList.toggle("bad",!!err); if(err) bad++; });
+    $("#dlSave",box).disabled=!!bad; return {bad,v}; }
+
+  $("#dlFiller",box).value=preset&&preset.filler!=null?preset.filler:fillerName();
+  if(preset&&preset.branch&&$("#dlBranch",box)) $("#dlBranch",box).value=preset.branch;
+  applyAuto();
+  if(preset&&preset.values) Object.keys(preset.values).forEach(k=>{ const f=fields.find(x=>x.key===k), e=el(k); if(!f||!e||C.isComputed(f)) return;
+    if(f.type==="check") e.checked=!!preset.values[k]; else e.value=preset.values[k]; dirty.add(k); });
+  check();
+  box.querySelector(".dlf-form").addEventListener("input",e=>{
+    const k=e.target.dataset&&e.target.dataset.key; if(k) dirty.add(k);
+    if(e.target.id==="dlFiller") applyAuto();
+    check(); schedule(); });
+  box.querySelector(".dlf-form").addEventListener("change",e=>{ if(e.target.id==="dlBranch"){ applyAuto(); check(); schedule(); } else if(e.target.type==="checkbox"){ check(); schedule(); } });
+
+  /* ไฟล์ฟอร์ม: โหลดครั้งเดียวต่อหน้าต่าง (เครื่องเก็บแคชไว้ให้อีกชั้น) */
+  let pdfP=null, xlP=null;
+  const pdfBytes=()=>pdfP||(pdfP=getBytes(ver.pdfFileId).catch(e=>{ pdfP=null; throw e; }));
+  const xlBytes=()=>xlP||(xlP=getBytes(ver.xlsxFileId).catch(e=>{ xlP=null; throw e; }));
+
+  /* ตัวอย่าง: วาดใหม่หลังหยุดพิมพ์ 400 ms · งานเก่าที่ยังไม่เสร็จถูกทิ้ง */
+  let tm=null, run=0, page=0;
+  function schedule(ms){ if(!hasPrev) return; clearTimeout(tm); tm=setTimeout(paint,ms==null?400:ms); }
+  async function paint(){
+    const my=++run, pv=$(".pv",box); if(!pv||!document.body.contains(box)) return;
+    const hide=getComputedStyle($(".dlf-prev",box)).display==="none"; if(hide) return;
+    let busy=$(".busy",pv); if(!busy){ busy=document.createElement("span"); busy.className="busy"; pv.appendChild(busy); } busy.textContent="กำลังวาด…";
+    try{
+      const src=await pdfBytes(), filled=await R.fillPdf(src,fields,values());
+      const w=Math.max(320,pv.clientWidth||600), cv=await R.renderPage(filled,page,Math.min(2.2,(w/595)*(window.devicePixelRatio||1)));
+      if(my!==run) return;
+      const n=+cv.dataset.pages||1, sel=$("#dlPage",box);
+      if(n>1&&sel.classList.contains("hide")){ sel.innerHTML=Array.from({length:n},(_,i)=>`<option value="${i}">หน้า ${i+1} จาก ${n}</option>`).join(""); sel.classList.remove("hide"); sel.onchange=()=>{ page=+sel.value; schedule(0); }; }
+      pv.innerHTML=""; pv.appendChild(cv);
+    }catch(e){ if(my===run) pv.innerHTML=`<div class="pvmsg">แสดงตัวอย่างไม่ได้: ${esc(e.message||e)}</div>`; }
+  }
+  schedule(0);
+
+  $("#dlSave",box).onclick=async()=>{
+    const btn=$("#dlSave",box); const {bad,v}=check(); if(bad) return;
+    const code=branchCode(); if(!code){ toast("เลือกสาขาก่อน"); $("#dlBranch",box)&&$("#dlBranch",box).focus(); return; }
+    const filler=$("#dlFiller",box).value.trim();
+    if(keep&&!filler){ toast("ใส่ชื่อผู้กรอกก่อน"); $("#dlFiller",box).focus(); return; }
+    if(filler) setFiller(filler);
+    const o=btn.textContent; btn.disabled=true; btn.textContent=keep?"กำลังบันทึก…":"กำลังเตรียมไฟล์…";
+    try{
+      if(keep){
+        const rec=C.buildFill(t,v,{branchCode:code,filler,nowISO:new Date().toISOString()});
+        rec.tplName=t.name; rec.branchName=branchName();
+        await S.set("fills",C.newId("f"),rec); HIST=null;
+      }
+      btn.textContent="กำลังเตรียมไฟล์…";
+      if(pdfMode){ const out=await R.fillPdf(await pdfBytes(),fields,v); R.printPdf(out,fileName(t,"pdf",code)); }
+      else { const out=await R.fillXlsx(await xlBytes(),fields,v); R.download(out,fileName(t,"xlsx",code)); }
+      close(); toast(keep?"บันทึกลงประวัติแล้ว":(pdfMode?"เปิดไฟล์ให้พิมพ์แล้ว":"โหลดไฟล์แล้ว"));
+    }catch(e){ toast(e.message||"ทำรายการไม่สำเร็จ"); btn.disabled=false; btn.textContent=o; check(); }
+  };
+  /* โฟกัสช่องแรกทันที (ไม่หน่วง ไม่งั้นไปแย่งโฟกัสตอนผู้ใช้เริ่มพิมพ์ช่องอื่นแล้ว) · จอเล็กไม่โฟกัส กันคีย์บอร์ดเด้งบังฟอร์ม */
+  { const first=box.querySelector(".dlf-form input:not([readonly]):not([type=checkbox]), .dlf-form select, .dlf-form textarea"); if(first&&matchMedia("(min-width:861px)").matches) first.focus(); }
+  return box;
+}
+
+/* ───── แท็บอื่น (ทำต่อในงานถัดไป) ───── */
+/* ───── แท็บประวัติ ─────
+   สาขาเห็นเฉพาะของตัวเอง (กรองที่ RPC เพื่อไม่ดึงของสาขาอื่นมา · ไม่ใช่การกันสิทธิ์ ฐานข้อมูลเปิดอยู่)
+   ช่วงวันที่/สาขา/ฟอร์ม = ดึงใหม่จากฐานข้อมูล · ช่องค้นหา = กรองในเครื่อง */
+let HIST=null, HIST_ERR="", HIST_SEQ=0;
+const histAll=()=>can("history-all")&&!isBranch();
+const addDaysISO=(iso,d)=>{ const t=new Date(iso+"T00:00:00Z"); t.setUTCDate(t.getUTCDate()+d); return t.toISOString().slice(0,10); };
+function histShell(){
+  const v=$("#viewHist"); if(v.dataset.built) return; v.dataset.built="1";
+  const tpls=TPLS().sort((a,b)=>String(a.name).localeCompare(String(b.name),"th"));
+  v.innerHTML=`<div class="h-tools">
+      <div class="fld q"><label for="hQ">ค้นหา</label><input id="hQ" type="search" placeholder="ชื่อพนักงาน ข้อความในช่อง หรือชื่อฟอร์ม" autocomplete="off"></div>
+      <div class="fld"><label for="hFrom">ตั้งแต่</label><input id="hFrom" type="date" value="${addDaysISO(today(),-90)}"></div>
+      <div class="fld"><label for="hTo">ถึง</label><input id="hTo" type="date" value="${today()}"></div>
+      ${histAll()?`<div class="fld"><label for="hBranch">สาขา</label><select id="hBranch"><option value="">ทุกสาขา</option>${Branches.list(true).map(b=>`<option value="${esc(b.code)}">${esc(b.code+" "+b.name)}</option>`).join("")}</select></div>`
+        :`<div class="fld"><label for="hTpl">แบบฟอร์ม</label><select id="hTpl"><option value="">ทุกฟอร์ม</option>${tpls.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")}</select></div>`}
+    </div><div class="h-sum" id="hSum"></div><div id="hList"></div>`;
+  $("#hQ",v).addEventListener("input",paintHist);
+  ["hFrom","hTo","hBranch","hTpl"].forEach(id=>{ const e=$("#"+id,v); if(e) e.addEventListener("change",loadHist); });
+  $("#hList",v).addEventListener("click",e=>{ const b=e.target.closest("button[data-act]"); if(!b) return;
+    const f=(HIST||[]).find(x=>x.id===b.closest(".hrow").dataset.id); if(!f) return;
+    if(b.dataset.act==="view") viewFill(f); else if(b.dataset.act==="reuse") reuseFill(f); else if(b.dataset.act==="del") delFill(f,b); });
+}
+async function loadHist(){
+  histShell(); const my=++HIST_SEQ;
+  const from=$("#hFrom").value||null, to=$("#hTo").value||null;
+  const br=isBranch()?[Hub.branchCode()]:(histAll()?(($("#hBranch")||{}).value?[$("#hBranch").value]:null):null);
+  const tpl=($("#hTpl")||{}).value||null;
+  if(!isBranch()&&!histAll()){ HIST=[]; HIST_ERR="บัญชีนี้ดูประวัติได้เฉพาะของสาขาตัวเอง"; return paintHist(); }
+  $("#hSum").textContent="กำลังโหลด…";
+  try{ const res=await S.rpc("dl_history",{p_branches:br,p_from:from,p_to:to,p_tpl:tpl});
+    if(my!==HIST_SEQ) return;
+    if(!res||!res.ok) throw new Error((res&&res.error)||"โหลดประวัติไม่สำเร็จ");
+    HIST=(res.docs||[]).map(d=>Object.assign({},d.data,{id:d.id})); HIST_ERR=""; }
+  catch(e){ if(my!==HIST_SEQ) return; HIST=[]; HIST_ERR="โหลดประวัติไม่ได้ ("+(e.message||e)+")"; }
+  paintHist();
+}
+function paintHist(){
+  const L=$("#hList"); if(!L) return;
+  if(HIST_ERR){ $("#hSum").textContent=""; L.innerHTML=`<div class="empty">${esc(HIST_ERR)}</div>`; return; }
+  if(!HIST){ return; }
+  const list=C.searchFills(HIST.map(f=>Object.assign({},f,{tplName:(S.get("templates",f.tpl)||{}).name||f.tplName||""})),{q:$("#hQ").value});
+  const q=$("#hQ").value.trim();
+  $("#hSum").textContent=`${list.length} ใบ`+(q?` ที่ตรงกับ “${q}”`:"")+(HIST.length>=500?" · แสดง 500 ใบล่าสุด แคบช่วงวันที่เพื่อดูเพิ่ม":"");
+  if(!list.length){ L.innerHTML=`<div class="empty">${HIST.length?"ไม่พบใบที่ตรงกับคำค้น":"ยังไม่มีใบที่บันทึกไว้ในช่วงนี้<br>ฟอร์มที่เปิด “เก็บประวัติ” จะบันทึกที่นี่ตอนกดบันทึกและพิมพ์"}</div>`; return; }
+  const fillOk=can("fill");
+  L.innerHTML=`<div class="hlist">`+list.map(f=>{ const t=S.get("templates",f.tpl), d=new Date(f.at);
+    const when=isNaN(d)?"":HubMod.fmtDMY(HubMod.localDate(d))+" "+String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");
+    return `<div class="hrow" data-id="${esc(f.id)}"><div><div class="t">${esc(f.title||"(ไม่มีชื่อ)")}<small>${esc(f.tplName||"ฟอร์มที่ถูกลบ")} · v${esc(f.v)}</small></div>
+      <div class="m"><span><b>${esc(f.branch)}</b> ${esc(f.branchName||Branches.nameOf(f.branch)||"")}</span><span>${esc(when)}</span><span>โดย ${esc(f.by||"-")}</span></div></div>
+      <div class="a"><button type="button" class="btn sm ghost" data-act="view">ดู / พิมพ์ซ้ำ</button>${t&&fillOk?`<button type="button" class="btn sm ghost" data-act="reuse">ใช้ซ้ำ</button>`:""}<button type="button" class="btn sm danger" data-act="del">ลบ</button></div></div>`; }).join("")+`</div>`;
+}
+function renderHist(){ histShell(); if(HIST===null) loadHist(); else paintHist(); }
+
+/* ดูใบเดิม = วาดค่าลงฟอร์มฉบับที่ใช้ตอนกรอก (ไม่ใช่ฉบับล่าสุด) */
+function viewFill(f){
+  const t=S.get("templates",f.tpl), ver=t&&C.versionOf(t,f.v);
+  if(!ver||!(ver.pdfFileId||ver.xlsxFileId)) return toast("ไม่พบไฟล์ฟอร์มฉบับที่ใช้ตอนกรอก");
+  const fields=ver.fields||[];
+  const m=document.createElement("div"); m.className="mask";
+  const box=document.createElement("div"); box.className="modal hview"; box.style.maxWidth="760px";
+  box.innerHTML=`<div class="modal-head"><h3>${esc(f.title||t.name)} <span class="muted" style="font-weight:600">${esc(t.name)} v${esc(ver.v)}</span></h3><button class="modal-x" type="button" aria-label="ปิด">×</button></div>
+    <div class="modal-body">${ver.pdfFileId?`<div class="pv"><div class="pvmsg">กำลังวาดฟอร์ม…</div></div>`:`<div class="muted">ฟอร์ม Excel ไม่มีตัวอย่างบนจอ กดโหลดเพื่อเปิดไฟล์ที่กรอกค่าเดิมไว้</div>`}</div>
+    <div class="modal-foot actions"><button type="button" class="btn ghost" data-x>ปิด</button>
+      ${ver.xlsxFileId?`<button type="button" class="btn${ver.pdfFileId?" ghost":""}" id="hvXlsx">โหลด Excel</button>`:""}${ver.pdfFileId?`<button type="button" class="btn" id="hvPrint">พิมพ์ซ้ำ</button>`:""}</div>`;
+  m.appendChild(box); $("#modalHost").appendChild(m);
+  const close=()=>m.remove(); $(".modal-x",box).onclick=close; $("[data-x]",box).onclick=close; m.onclick=e=>{ if(e.target===m) close(); };
+  let filledP=null;
+  const filled=()=>filledP||(filledP=getBytes(ver.pdfFileId).then(b=>R.fillPdf(b,fields,f.values||{})).catch(e=>{ filledP=null; throw e; }));
+  if(ver.pdfFileId) filled().then(b=>R.renderPage(b,0,Math.min(2.2,(Math.max(320,$(".pv",box).clientWidth)/595)*(window.devicePixelRatio||1))))
+    .then(cv=>{ const pv=$(".pv",box); if(pv){ pv.innerHTML=""; pv.appendChild(cv); } })
+    .catch(e=>{ const pv=$(".pv",box); if(pv) pv.innerHTML=`<div class="pvmsg">แสดงตัวอย่างไม่ได้: ${esc(e.message||e)}</div>`; });
+  const run=async(btn,job)=>{ const o=btn.textContent; btn.disabled=true; btn.textContent="กำลังเตรียมไฟล์…";
+    try{ await job(); close(); }catch(e){ toast(e.message||"ทำรายการไม่สำเร็จ"); btn.disabled=false; btn.textContent=o; } };
+  const pb=$("#hvPrint",box); if(pb) pb.onclick=()=>run(pb,async()=>R.printPdf(await filled(),fileName(t,"pdf",f.branch)));
+  const xb=$("#hvXlsx",box); if(xb) xb.onclick=()=>run(xb,async()=>R.download(await R.fillXlsx(await getBytes(ver.xlsxFileId),fields,f.values||{}),fileName(t,"xlsx",f.branch)));
+}
+/* ใช้ซ้ำ = เปิดใบใหม่บนฉบับล่าสุด เติมเฉพาะช่องที่ key ตรงกัน */
+function reuseFill(f){
+  const t=S.get("templates",f.tpl), ver=t&&C.currentVersion(t); if(!ver) return toast("ฟอร์มนี้ไม่มีฉบับปัจจุบันแล้ว");
+  const r=C.reuseValues(f,t), old=C.versionOf(t,f.v);
+  const box=fillDialog(t,ver.pdfFileId?"pdf":"xlsx",{values:r.values,branch:isBranch()?"":f.branch});
+  if(box&&r.dropped.length){ const names=r.dropped.map(k=>{ const x=old&&(old.fields||[]).find(y=>y.key===k); return (x&&x.label)||k; });
+    $(".dlf-form",box).insertAdjacentHTML("afterbegin",`<div class="dropnote">ช่องที่ไม่มีในฉบับใหม่: ${esc(names.join(", "))}</div>`); }
+}
+async function delFill(f,btn){
+  if(!confirm("ลบใบนี้ออกจากประวัติ?\n"+(f.title||"")+" · "+(f.tplName||""))) return;
+  btn.disabled=true;
+  try{ await S.remove("fills",f.id); HIST=(HIST||[]).filter(x=>x.id!==f.id); paintHist(); toast("ลบแล้ว"); }
+  catch(e){ toast(e.message||"ลบไม่สำเร็จ"); btn.disabled=false; }
+}
+/* ───── แท็บขอเคลือบ ─────
+   สาขาส่งคำขอ → ส่วนกลางอนุมัติ/ไม่อนุมัติ → กำลังทำ → ส่งแล้ว → สาขากดได้รับ
+   ทุกครั้งที่เปลี่ยนสถานะส่ง expect {status เดิม} อีกเครื่องเปลี่ยนไปก่อน = ไม่ทับ แจ้งให้รู้ แล้วโหลดใหม่ */
+const LAM_ST={pending:"รออนุมัติ",approved:"อนุมัติแล้ว",making:"กำลังทำ",sent:"ส่งแล้ว",received:"ได้รับแล้ว",rejected:"ไม่อนุมัติ",cancelled:"ยกเลิก"};
+const LAM_BTN={approved:"อนุมัติ",rejected:"ไม่อนุมัติ",making:"เริ่มทำ",sent:"ส่งแล้ว",cancelled:"ยกเลิกคำขอ",received:"ได้รับแล้ว"};
+let LAM_F="", LAM_BRAND="", LAM_SIZE="";
+const lamHQ=()=>!isBranch()&&(can("lam-manage")||can("lam-view"));
+const lamCfg=()=>{ const c=CFG(); return {sizes:(c.lamSizes&&c.lamSizes.length)?c.lamSizes:["A4","A3"], max:Number(c.lamMaxQty)>0?Number(c.lamMaxQty):20}; };
+const REQS=()=>S.all("requests").sort((a,b)=>String(b.at||"").localeCompare(String(a.at||"")));
+function lamPending(){ return lamHQ()?REQS().filter(r=>r.status==="pending").length:0; }
+function renderLam(){
+  const v=$("#viewLam"), cfg=lamCfg();
+  if(!LAM_SIZE||!cfg.sizes.includes(LAM_SIZE)) LAM_SIZE=cfg.sizes[0];
+  let form="";
+  if(isBranch()&&can("lam-request")){
+    const keep=v.querySelector("#lamTpl")?{tpl:$("#lamTpl").value,qty:$("#lamQty").value,note:$("#lamNote").value}:null;
+    const tp=visibleTpls().filter(t=>t.laminate&&!t.hidden);
+    form=`<div class="lamform"><h4>ขอเอกสารเคลือบจากส่วนกลาง</h4>${tp.length?`
+      <div class="lamgrid"><div class="fld"><label for="lamTpl">เอกสาร</label><select id="lamTpl"><option value="">เลือกเอกสาร</option>${tp.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")}</select></div>
+        <div class="fld"><label for="lamQty">จำนวน <small>แผ่น</small></label><input id="lamQty" type="number" inputmode="numeric" min="1" max="${cfg.max}" value="1"></div>
+        <div class="fld"><label>ขนาด</label><div class="lamsize" role="group" aria-label="ขนาด">${cfg.sizes.map(z=>`<button type="button" data-size="${esc(z)}" aria-pressed="${z===LAM_SIZE}">${esc(z)}</button>`).join("")}</div></div></div>
+      <div class="lamrow2"><div class="fld"><label for="lamNote">หมายเหตุ</label><input id="lamNote" maxlength="200" placeholder="เช่น ติดหน้าครัว ของเดิมขาด"></div><button type="button" class="btn" id="lamSend">ส่งคำขอ</button></div>`
+      :`<div class="muted">ยังไม่มีเอกสารที่เปิดให้ขอเคลือบ</div>`}</div>`;
+    v.dataset.keep=keep?JSON.stringify(keep):"";
+  }
+  const hq=lamHQ(), mg=hq&&can("lam-manage");
+  let list=REQS().filter(r=>hq||r.branch===Hub.branchCode());
+  const counts={}; list.forEach(r=>{ counts[r.status]=(counts[r.status]||0)+1; });
+  const brands=hq?[...new Set(list.map(r=>Branches.brandOf(r.branch)).filter(Boolean))]:[];
+  if(LAM_BRAND) list=list.filter(r=>Branches.brandOf(r.branch)===LAM_BRAND);
+  if(LAM_F) list=list.filter(r=>r.status===LAM_F);
+  const chips=["","pending","approved","making","sent","received","rejected","cancelled"].filter(k=>!k||counts[k]);
+  const head=`<div class="lamst" role="group" aria-label="สถานะ">${chips.map(k=>`<button type="button" class="cat" data-st="${k}" aria-pressed="${LAM_F===k}">${k?LAM_ST[k]:"ทั้งหมด"} <em>${k?counts[k]:Object.values(counts).reduce((a,b)=>a+b,0)}</em></button>`).join("")}
+    ${hq&&brands.length>1?`<select id="lamBrand" aria-label="แบรนด์"><option value="">ทุกแบรนด์</option>${brands.map(b=>`<option value="${esc(b)}"${b===LAM_BRAND?" selected":""}>${esc(Branches.brandName(b))}</option>`).join("")}</select>`:""}</div>`;
+  const role=isBranch()?"branch":"hq";
+  const rows=list.map(r=>{ const last=(r.statusLog||[]).slice(-1)[0]||{}, d=new Date(r.at);
+    const acts=(isBranch()?r.branch===Hub.branchCode():mg)?C.nextStatuses(r,role):[];
+    return `<div class="hrow lrow" data-id="${esc(r.id)}"><div><div class="t">${esc(r.tplName||(S.get("templates",r.tpl)||{}).name||"เอกสาร")} <small>${esc(r.size||"")} × ${esc(r.qty)} แผ่น</small></div>
+      <div class="m"><span class="st ${esc(r.status)}">${esc(LAM_ST[r.status]||r.status)}</span>${hq?`<span><b>${esc(r.branch)}</b> ${esc(r.branchName||Branches.nameOf(r.branch)||"")}</span>`:""}
+        <span>ขอเมื่อ ${isNaN(d)?"-":esc(HubMod.fmtDMY(HubMod.localDate(d)))}</span>${last.at&&last.s!=="pending"?`<span>${esc(LAM_ST[last.s]||last.s)} ${esc(HubMod.fmtDMY(HubMod.localDate(new Date(last.at))))}${last.by?" โดย "+esc(last.by):""}</span>`:""}${r.note?`<span>หมายเหตุ: ${esc(r.note)}</span>`:""}</div>
+      ${last.reason?`<div class="why">เหตุผล: ${esc(last.reason)}</div>`:""}</div>
+      <div class="a">${acts.map(to=>`<button type="button" class="btn sm${to==="rejected"||to==="cancelled"?" danger":to==="approved"||to==="received"?"":" ghost"}" data-to="${to}">${LAM_BTN[to]}</button>`).join("")}</div></div>`; }).join("");
+  v.innerHTML=form+head+(rows?`<div class="hlist">${rows}</div>`:`<div class="empty">${LAM_F||LAM_BRAND?"ไม่มีคำขอในสถานะนี้":hq?"ยังไม่มีคำขอเคลือบจากสาขา":"ยังไม่มีคำขอเคลือบของสาขานี้"}</div>`);
+  const keep=v.dataset.keep?JSON.parse(v.dataset.keep):null;
+  if(keep&&$("#lamTpl")){ $("#lamTpl").value=keep.tpl; $("#lamQty").value=keep.qty; $("#lamNote").value=keep.note; }
+}
+$("#viewLam").addEventListener("click",async e=>{
+  const sz=e.target.closest("[data-size]"); if(sz){ LAM_SIZE=sz.dataset.size; document.querySelectorAll(".lamsize [data-size]").forEach(b=>b.setAttribute("aria-pressed",b===sz)); return; }
+  const st=e.target.closest("[data-st]"); if(st){ LAM_F=st.dataset.st; renderLam(); return; }
+  if(e.target.closest("#lamSend")) return lamSend(e.target.closest("#lamSend"));
+  const b=e.target.closest("[data-to]"); if(b){ const r=S.get("requests",b.closest(".lrow").dataset.id); if(r) lamMove(r,b.dataset.to,b); }
+});
+$("#viewLam").addEventListener("change",e=>{ if(e.target.id==="lamBrand"){ LAM_BRAND=e.target.value; renderLam(); } });
+async function lamSend(btn){
+  const cfg=lamCfg(), t=S.get("templates",$("#lamTpl").value), qty=Number($("#lamQty").value);
+  if(!t) return toast("เลือกเอกสารที่จะขอเคลือบก่อน");
+  if(!Number.isInteger(qty)||qty<1||qty>cfg.max) return toast(`จำนวนต้องเป็น 1 ถึง ${cfg.max} แผ่น`);
+  const ver=C.currentVersion(t), now=new Date().toISOString();
+  const rec={branch:Hub.branchCode(),branchName:Hub.branchName(),tpl:t.id,tplName:t.name,v:ver?ver.v:null,qty,size:LAM_SIZE,note:$("#lamNote").value.trim(),
+    status:"pending",statusLog:[{s:"pending",at:now,by:ME()}],at:now,by:ME()};
+  btn.disabled=true; btn.textContent="กำลังส่ง…";
+  try{ await S.set("requests",C.newId("r"),rec); $("#viewLam").dataset.keep=""; $("#lamQty").value="1"; $("#lamNote").value=""; $("#lamTpl").value=""; renderAll(); toast("ส่งคำขอแล้ว รอส่วนกลางอนุมัติ"); }
+  catch(e){ toast(e.message||"ส่งคำขอไม่สำเร็จ"); }
+  finally{ const b=$("#lamSend"); if(b){ b.disabled=false; b.textContent="ส่งคำขอ"; } }
+}
+/* ถามเหตุผล (ไม่อนุมัติ) · คืนข้อความ หรือ null ถ้ากดยกเลิก · ปิดไม่ได้ถ้ายังว่าง */
+function askReason(){ return new Promise(res=>{
+  const m=document.createElement("div"); m.className="mask lamask";
+  m.innerHTML=`<div class="modal"><div class="modal-head"><h3>ไม่อนุมัติคำขอ</h3><button class="modal-x" type="button" data-x aria-label="ปิด">×</button></div>
+    <div class="modal-body"><div class="fld" style="margin:0"><label for="lamWhy">เหตุผล <small>สาขาจะเห็นข้อความนี้</small></label><textarea id="lamWhy" maxlength="200" rows="3"></textarea></div></div>
+    <div class="modal-foot actions"><button type="button" class="btn ghost" data-x>ยกเลิก</button><button type="button" class="btn danger" data-ok>ไม่อนุมัติ</button></div></div>`;
+  $("#modalHost").appendChild(m);
+  m.querySelectorAll("[data-x]").forEach(b=>b.onclick=()=>{ m.remove(); res(null); });
+  $("[data-ok]",m).onclick=()=>{ const t=$("#lamWhy",m).value.trim(); if(!t){ toast("ต้องใส่เหตุผลที่ไม่อนุมัติ"); $("#lamWhy",m).focus(); return; } m.remove(); res(t); };
+  setTimeout(()=>$("#lamWhy",m).focus(),30); }); }
+async function lamMove(r,to,btn){
+  let reason="";
+  if(to==="rejected"){ reason=await askReason(); if(reason==null) return; }
+  if(to==="cancelled"&&!confirm("ยกเลิกคำขอนี้?")) return;
+  let patch;
+  try{ patch=C.applyStatus(r,to,{by:ME(),reason},isBranch()?"branch":"hq"); }catch(e){ return toast(e.message); }
+  btn.disabled=true;
+  try{ await S.update("requests",r.id,patch,{status:r.status}); renderAll(); toast(LAM_ST[to]); }
+  catch(e){ toast(e.message||"บันทึกไม่สำเร็จ"); if(e.code==="conflict") S.refresh(true).catch(()=>{}).then(()=>renderAll()); else btn.disabled=false; }
+}
+/* ───── แท็บจัดการ (แอดมิน) ───── */
+const MAX_FILE=10*1024*1024;
+const FT={text:"ข้อความ",multiline:"ข้อความหลายบรรทัด",date:"วันที่",number:"ตัวเลข",check:"ติ๊กถูก",sum:"ผลรวมคะแนน"};
+const AUTO={"":"ไม่มี",branchName:"ชื่อสาขา",branchCode:"รหัสสาขา",today:"วันที่วันนี้",filler:"ชื่อผู้กรอก"};
+const clone=o=>JSON.parse(JSON.stringify(o));
+const noId=o=>{ const c=clone(o||{}); delete c.id; return c; };
+function renderAdmin(){
+  const v=$("#viewAdmin");
+  if(!can("manage")){ v.innerHTML=`<div class="empty">เฉพาะผู้ดูแลระบบ</div>`; return; }
+  const list=TPLS().sort((a,b)=>String(a.category||"").localeCompare(String(b.category||""),"th")||String(a.name||"").localeCompare(String(b.name||""),"th"));
+  v.innerHTML=`<div class="a-tools"><div class="grow muted">${list.length} แบบฟอร์ม · ไฟล์ฟอร์มเก็บใน Google Drive ของฮับ</div><button type="button" class="btn sm" id="aNew">+ เพิ่มฟอร์ม</button></div>`
+    +(list.length?`<div class="hlist">`+list.map(t=>{ const c=C.currentVersion(t)||{}, n=(c.fields||[]).length;
+      return `<div class="hrow arow" data-id="${esc(t.id)}"><div><div class="t">${esc(t.name)}<small>${esc(t.category||"อื่น ๆ")} · v${esc(c.v||"-")} · ${[c.pdfFileId&&"PDF",c.xlsxFileId&&"Excel"].filter(Boolean).join(" + ")||"ยังไม่มีไฟล์"} · ${n} ช่อง</small></div>
+        <div class="m"><span class="flags">${t.keepHistory?`<span class="pill hist">เก็บประวัติ</span>`:`<span class="pill nohist">ไม่เก็บประวัติ</span>`}${t.laminate?`<span class="pill lam">ขอเคลือบได้</span>`:""}${t.hidden?`<span class="pill hid">ซ่อนอยู่</span>`:""}</span>
+          <span>${(t.brands||[]).length?"เฉพาะ "+esc(t.brands.map(b=>Branches.brandName(b)).join(", ")):"ทุกแบรนด์"}</span><span>แก้ล่าสุด ${esc(dmyAt(c.at)||"-")}</span></div></div>
+        <div class="a"><button type="button" class="btn sm ghost" data-act="edit">แก้ข้อมูล</button><button type="button" class="btn sm ghost" data-act="fields">วางช่อง</button><button type="button" class="btn sm ghost" data-act="ver">ฉบับใหม่</button><button type="button" class="btn sm ghost" data-act="hide">${t.hidden?"แสดง":"ซ่อน"}</button></div></div>`; }).join("")+`</div>`
+      :`<div class="empty">ยังไม่มีแบบฟอร์ม กด “เพิ่มฟอร์ม” เพื่ออัปโหลดไฟล์ PDF หรือ Excel ฉบับแรก</div>`);
+}
+$("#viewAdmin").addEventListener("click",async e=>{
+  if(e.target.closest("#aNew")) return tplForm(null);
+  const b=e.target.closest("button[data-act]"); if(!b) return;
+  const t=S.get("templates",b.closest(".arow").dataset.id); if(!t) return;
+  const a=b.dataset.act;
+  if(a==="edit") tplForm(t);
+  else if(a==="ver") verForm(t);
+  else if(a==="fields") feEdit(t.id,t.current);
+  else if(a==="hide"){ b.disabled=true; try{ await S.update("templates",t.id,{hidden:!t.hidden}); toast(t.hidden?"แสดงฟอร์มแล้ว":"ซ่อนฟอร์มแล้ว สาขาจะไม่เห็น"); }catch(er){ toast(er.message||"บันทึกไม่สำเร็จ"); b.disabled=false; } }
+});
+/* หน้าต่างทั่วไป: onOk โยน error = แจ้งแล้วค้างหน้าต่างไว้ */
+function dlg(cls,title,html,okTxt,onOk){
+  const m=document.createElement("div"); m.className="mask "+cls;
+  m.innerHTML=`<div class="modal"><div class="modal-head"><h3>${esc(title)}</h3><button class="modal-x" type="button" data-x aria-label="ปิด">×</button></div>
+    <div class="modal-body">${html}</div><div class="modal-foot actions"><button type="button" class="btn ghost" data-x>ยกเลิก</button><button type="button" class="btn" data-ok>${esc(okTxt)}</button></div></div>`;
+  $("#modalHost").appendChild(m);
+  const close=()=>m.remove();
+  m.querySelectorAll(".modal-head [data-x], .modal-foot [data-x]").forEach(b=>b.onclick=close);
+  const ok=$(".modal-foot [data-ok]",m);
+  ok.onclick=async()=>{ const o=ok.textContent; ok.disabled=true; ok.textContent="กำลังบันทึก…";
+    try{ const r=await onOk(m); if(r!==false) close(); }catch(e){ toast(e.message||"บันทึกไม่สำเร็จ"); }
+    finally{ ok.disabled=false; ok.textContent=o; } };
+  return m;
+}
+/* เปิดเก็บประวัติ: เตือนก่อน เพราะฐานข้อมูลยังเปิดให้ทุกเครื่องที่ล็อกอินอ่านได้ */
+function warnKeep(){ return new Promise(res=>{
+  const m=document.createElement("div"); m.className="mask kwarn";
+  m.innerHTML=`<div class="modal"><div class="modal-head"><h3>เปิดเก็บประวัติฟอร์มนี้?</h3></div>
+    <div class="modal-body"><p>ค่าที่สาขากรอกจะถูกเก็บในฐานข้อมูลกลางของฮับ ซึ่งตอนนี้ทุกเครื่องที่ล็อกอินฮับอ่านได้ การแยกให้สาขาเห็นเฉพาะของตัวเองทำที่หน้าจอเท่านั้น</p>
+      <p><b>อย่าเปิดกับฟอร์มที่มีเงินเดือน เลขบัตรประชาชน ที่อยู่ หรือข้อมูลส่วนตัวของพนักงาน</b></p></div>
+    <div class="modal-foot actions"><button type="button" class="btn ghost" data-x>ไม่เปิด</button><button type="button" class="btn" data-ok>เข้าใจแล้ว เปิดเก็บประวัติ</button></div></div>`;
+  $("#modalHost").appendChild(m);
+  $("[data-x]",m).onclick=()=>{ m.remove(); res(false); };
+  $("[data-ok]",m).onclick=()=>{ m.remove(); res(true); }; }); }
+function pickFile(inp,kind){
+  const f=inp&&inp.files&&inp.files[0]; if(!f) return null;
+  const ok=kind==="pdf"?/\.pdf$/i.test(f.name):/\.xlsx$/i.test(f.name);
+  if(!ok) throw new Error(kind==="pdf"?"ช่อง PDF รับเฉพาะไฟล์ .pdf":"ช่อง Excel รับเฉพาะไฟล์ .xlsx");
+  if(f.size>MAX_FILE) throw new Error(`ไฟล์ ${f.name} ใหญ่เกิน 10 MB`);
+  return f;
+}
+async function upFile(f){ const id=await S.uploadFile(f); FILEB.set(id,new Uint8Array(await f.arrayBuffer())); return id; }
+const fileInputs=pre=>`<div class="f2"><div class="fld"><label for="${pre}Pdf">ไฟล์ PDF <small>ใช้พิมพ์</small></label><input id="${pre}Pdf" type="file" accept=".pdf,application/pdf"></div>
+  <div class="fld"><label for="${pre}Xlsx">ไฟล์ Excel <small>.xlsx</small></label><input id="${pre}Xlsx" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></div></div>
+  <div class="muted" style="margin:-4px 0 12px">อย่างน้อย 1 ไฟล์ · ไม่เกิน 10 MB ต่อไฟล์ · ไฟล์ฟอร์มจริงอยู่ใน Drive ของฮับ ไม่เปิดเป็นลิงก์สาธารณะ</div>`;
+async function addCategory(cat){
+  if(!cat) return; const cfg=noId(S.get("config","main")), cats=cfg.categories||[];
+  if(cats.includes(cat)) return; cfg.categories=cats.concat([cat]);
+  try{ await S.set("config","main",cfg); }catch(e){ /* หมวดยังใช้ได้จากตัวฟอร์มเอง */ }
+}
+function tplForm(t){
+  const isNew=!t, cats=[...new Set((CFG().categories||[]).concat(TPLS().map(x=>x.category).filter(Boolean)))];
+  const brands=[...new Set(Branches.brands().concat((t&&t.brands)||[]))];
+  const m=dlg("tform",isNew?"เพิ่มแบบฟอร์ม":"แก้ข้อมูลแบบฟอร์ม",`
+    <div class="fld"><label for="tName">ชื่อแบบฟอร์ม</label><input id="tName" maxlength="120" value="${esc(t?t.name:"")}" placeholder="เช่น ใบประเมินพนักงานทดลองงาน"></div>
+    <div class="fld"><label for="tCat">หมวด <small>เลือกหรือพิมพ์หมวดใหม่</small></label><input id="tCat" list="tCats" maxlength="40" value="${esc(t?t.category||"":"")}"><datalist id="tCats">${cats.map(c=>`<option value="${esc(c)}">`).join("")}</datalist></div>
+    <div class="fld"><label>แบรนด์ที่เห็นฟอร์มนี้ <small>ไม่เลือก = ทุกแบรนด์</small></label><div class="chips">${brands.map(b=>`<button type="button" data-brand="${esc(b)}" aria-pressed="${!!(t&&(t.brands||[]).includes(b))}">${esc(Branches.brandName(b))}</button>`).join("")||`<span class="muted">ยังไม่มีทะเบียนแบรนด์</span>`}</div></div>
+    <label class="sw"><input type="checkbox" id="tLam"${t&&t.laminate?" checked":""}><span><b>สาขาขอเคลือบได้</b><small>แสดงในแท็บขอเคลือบ</small></span></label>
+    <label class="sw"><input type="checkbox" id="tKeep"${t&&t.keepHistory?" checked":""}><span><b>เก็บประวัติใบที่กรอก</b><small>ปิดไว้ก่อนสำหรับฟอร์มที่มีข้อมูลส่วนตัว</small></span></label>
+    ${isNew?fileInputs("t"):""}`,isNew?"บันทึกแล้ววางช่อง":"บันทึก",async m=>{
+      const name=$("#tName",m).value.trim(); if(!name) throw new Error("ใส่ชื่อแบบฟอร์มก่อน");
+      const category=$("#tCat",m).value.trim(), brands=[...m.querySelectorAll("[data-brand][aria-pressed=true]")].map(b=>b.dataset.brand);
+      const base={name,category,brands,laminate:$("#tLam",m).checked,keepHistory:$("#tKeep",m).checked};
+      if(!isNew){ await S.update("templates",t.id,base); await addCategory(category); toast("บันทึกแล้ว"); return; }
+      const fp=pickFile($("#tPdf",m),"pdf"), fx=pickFile($("#tXlsx",m),"xlsx");
+      if(!fp&&!fx) throw new Error("แนบไฟล์ฟอร์ม PDF หรือ Excel อย่างน้อย 1 ไฟล์");
+      const ver={v:1,fields:[],at:new Date().toISOString(),by:ME()};
+      if(fp) ver.pdfFileId=await upFile(fp);
+      if(fx) ver.xlsxFileId=await upFile(fx);
+      const id=C.newId("t");
+      await S.set("templates",id,Object.assign(base,{hidden:false,versions:[ver],current:1,createdAt:ver.at,createdBy:ME()}));
+      await addCategory(category);
+      setTimeout(()=>feEdit(id,1),0); });
+  m.querySelectorAll("[data-brand]").forEach(b=>b.onclick=()=>b.setAttribute("aria-pressed",b.getAttribute("aria-pressed")!=="true"));
+  const kp=$("#tKeep",m), was=!!(t&&t.keepHistory);
+  kp.onchange=async()=>{ if(kp.checked&&!was){ kp.checked=await warnKeep(); } };
+}
+function verForm(t){
+  const cur=C.currentVersion(t)||{}, nv=Math.max(0,...(t.versions||[]).map(x=>Number(x.v)||0))+1;
+  dlg("vform","ฉบับใหม่: "+t.name,`<div class="muted" style="margin-bottom:12px">ฉบับใหม่จะเป็น v${nv} · ช่องกรอกตั้งต้นคัดจาก v${esc(cur.v||"-")} (${(cur.fields||[]).length} ช่อง) ตรวจตำแหน่งอีกครั้งหลังอัปโหลด · ใบที่กรอกไว้แล้วยังพิมพ์ซ้ำบนฉบับเดิมได้</div>${fileInputs("v")}`,"อัปโหลดแล้ววางช่อง",async m=>{
+    const fp=pickFile($("#vPdf",m),"pdf"), fx=pickFile($("#vXlsx",m),"xlsx");
+    if(!fp&&!fx) throw new Error("แนบไฟล์ฟอร์ม PDF หรือ Excel อย่างน้อย 1 ไฟล์");
+    const ver={v:nv,fields:clone(cur.fields||[]),at:new Date().toISOString(),by:ME()};
+    if(fp) ver.pdfFileId=await upFile(fp);
+    if(fx) ver.xlsxFileId=await upFile(fx);
+    const fresh=S.get("templates",t.id)||t;
+    await S.update("templates",t.id,{versions:(fresh.versions||[]).concat([ver]),current:nv});
+    setTimeout(()=>feEdit(t.id,nv),0); });
+}
+
+/* ───── ตัววางช่องบน PDF ─────
+   หน่วยที่เก็บ = point ของหน้า PDF (มุมซ้ายบน) · บนจอวางเป็น % ของหน้า ย่อ/ขยายจอแล้วไม่เพี้ยน
+   ลากที่ว่าง = สร้างช่อง · ลากกล่อง = ย้าย · ลากมุมขวาล่าง = ปรับขนาด */
+async function feEdit(tplId,v){
+  const t=S.get("templates",tplId), ver=t&&C.versionOf(t,v); if(!ver) return toast("ไม่พบฉบับนี้");
+  const pdf=!!ver.pdfFileId, xl=!!ver.xlsxFileId;
+  let F=clone(ver.fields||[]), SEL=F[0]||null, PAGE=0, PW=595, PH=842, SHEETS=[];
+  // ฉบับที่มีใบกรอกแล้ว ช่องเดิมห้ามลบ/เปลี่ยนรหัส ชนิด สูตร (ใบเก่าต้องพิมพ์ซ้ำได้หน้าตาเดิม)
+  // LOCK: null = กำลังเช็ค, true = มีใบกรอก, "err" = เช็คไม่ได้ (ล็อกไว้ก่อน), false = ยังไม่มีใบกรอก
+  const ORIG=new Set(F); let LOCK=null;
+  const locked=f=>LOCK!==false&&ORIG.has(f);
+  const m=document.createElement("div"); m.className="mask fe";
+  m.innerHTML=`<div class="modal"><div class="modal-head"><h3>วางช่องกรอก · ${esc(t.name)} <span class="muted" style="font-weight:600">v${esc(v)}</span></h3><button class="modal-x" type="button" data-x aria-label="ปิด">×</button></div>
+    <div class="modal-body">${pdf?`<div class="fe-stage"><div class="fe-hint"><span class="wide">ลากบนฟอร์มเพื่อสร้างช่อง · ลากกล่องเพื่อย้าย · ลากมุมขวาล่างเพื่อปรับขนาด</span><span class="narrow">วางช่องบนคอมพิวเตอร์จะสะดวกกว่า · บนมือถือแก้ตำแหน่งเป็นตัวเลขได้ที่ช่อง ซ้าย บน กว้าง สูง</span><select id="fePage" class="hide" aria-label="หน้า"></select></div><div class="fe-page"><div class="pvmsg" style="padding:60px;text-align:center;color:var(--text3)">กำลังโหลดฟอร์ม…</div></div></div>`
+      :`<div class="fe-stage"><div class="fe-hint">ฟอร์ม Excel: เพิ่มช่องแล้วผูกกับชีตและเซลล์ เช่น B12</div><button type="button" class="btn sm" data-addx>+ เพิ่มช่อง</button></div>`}
+      <div class="fe-side"><div class="fe-lock"></div><div class="fe-list"></div><div class="fe-props"></div></div></div>
+    <div class="modal-foot actions"><div class="fe-errs"></div><span class="grow muted" id="feCount"></span><button type="button" class="btn ghost" data-x>ยกเลิก</button><button type="button" class="btn" data-save>บันทึกช่อง</button></div></div>`;
+  $("#modalHost").appendChild(m);
+  const close=()=>{ m.remove(); window.__fe=null; };
+  m.querySelectorAll(".modal-head [data-x], .modal-foot [data-x]").forEach(b=>b.onclick=()=>{ if(JSON.stringify(F)!==JSON.stringify(ver.fields||[])&&!confirm("ยังไม่ได้บันทึกช่องที่แก้ ปิดเลยไหม?")) return; close(); });
+  const stagePage=$(".fe-page",m), list=$(".fe-list",m), props=$(".fe-props",m);
+  const r1=n=>Math.round(n*10)/10;
+  const nextKey=()=>{ let i=1; while(F.some(f=>f.key==="f"+i)) i++; return "f"+i; };
+  function paintBoxes(){
+    if(!stagePage||!stagePage.querySelector("canvas")) return;
+    stagePage.querySelectorAll(".fe-box").forEach(b=>b.remove());
+    F.forEach(f=>{ if((f.page||0)!==PAGE||!(f.w>0)) return;
+      const b=document.createElement("div"); b.className="fe-box"+(f===SEL?" on":""); b.dataset.k=f.key;
+      b.style.cssText=`left:${f.x/PW*100}%;top:${f.y/PH*100}%;width:${f.w/PW*100}%;height:${f.h/PH*100}%`;
+      b.innerHTML=`${esc(f.label||f.key)}<i></i>`; stagePage.appendChild(b); });
+  }
+  function paintList(){
+    list.innerHTML=F.length?F.map(f=>`<button type="button" data-k="${esc(f.key)}" class="${f===SEL?"on":""}">${esc(f.label||f.key)}<code>${esc(f.key)} · ${esc(FT[f.type]||f.type)}${pdf&&f.page>0?" · น."+(f.page+1):""}</code></button>`).join("")
+      :`<div class="muted">${pdf?"ยังไม่มีช่อง ลากบนฟอร์มด้านซ้ายเพื่อสร้าง":"ยังไม่มีช่อง กด “เพิ่มช่อง”"}</div>`;
+    $("#feCount",m).textContent=F.length+" ช่อง";
+  }
+  function numOr(v){ return v===""||v==null?undefined:Number(v); }
+  function paintProps(){
+    if(!SEL){ props.innerHTML=`<div class="muted">เลือกช่องจากรายการหรือคลิกกล่องบนฟอร์มเพื่อแก้</div>`; return; }
+    const f=SEL, nums=F.filter(x=>x.type==="number"&&x!==f), srcs=F.filter(x=>(x.type==="sum"||x.type==="number")&&x!==f);
+    props.innerHTML=`<div class="f2"><div class="fld"><label for="fpKey">รหัสช่อง <small>a-z 0-9 _</small></label><input id="fpKey" value="${esc(f.key)}" maxlength="40"></div>
+        <div class="fld"><label for="fpType">ชนิด</label><select id="fpType">${Object.keys(FT).map(k=>`<option value="${k}"${f.type===k?" selected":""}>${FT[k]}</option>`).join("")}</select></div></div>
+      <div class="fld"><label for="fpLabel">ชื่อที่สาขาเห็น</label><input id="fpLabel" value="${esc(f.label||"")}" maxlength="80"></div>
+      ${f.type!=="sum"&&f.type!=="check"?`<div class="fld"><label for="fpAuto">ค่าอัตโนมัติ <small>เติมให้ แก้ได้</small></label><select id="fpAuto">${Object.keys(AUTO).map(k=>`<option value="${k}"${(f.auto||"")===k?" selected":""}>${AUTO[k]}</option>`).join("")}</select></div>`:""}
+      ${f.type==="number"?`<div class="f2"><div class="fld"><label for="fpMin">ต่ำสุด</label><input id="fpMin" type="number" step="any" value="${esc(f.min==null?"":f.min)}"></div><div class="fld"><label for="fpMax">สูงสุด</label><input id="fpMax" type="number" step="any" value="${esc(f.max==null?"":f.max)}"></div></div>`:""}
+      ${f.type==="sum"?`<div class="fld"><label>รวมจากช่อง</label><div class="ofl">${nums.map(x=>`<label><input type="checkbox" data-of="${esc(x.key)}"${(f.of||[]).includes(x.key)?" checked":""}>${esc(x.label||x.key)}</label>`).join("")||`<span class="muted">ยังไม่มีช่องตัวเลข</span>`}</div></div>`:""}
+      ${f.type==="text"?`<div class="fld"><label for="fpGradeOf">เกรดจากคะแนน <small>แสดงข้อความตามช่วง</small></label><select id="fpGradeOf"><option value="">ไม่ใช้</option>${srcs.map(x=>`<option value="${esc(x.key)}"${f.gradeOf===x.key?" selected":""}>${esc(x.label||x.key)}</option>`).join("")}</select></div>
+        ${f.gradeOf?`<div class="fld"><label>ช่วงคะแนน (ต่ำสุด · สูงสุด · ข้อความ)</label>${(f.grade||[]).map((g,i)=>`<div class="grow-row"><input type="number" step="any" data-g="${i}" data-gk="min" value="${esc(g.min)}" aria-label="ต่ำสุด"><input type="number" step="any" data-g="${i}" data-gk="max" value="${esc(g.max)}" aria-label="สูงสุด"><input data-g="${i}" data-gk="text" value="${esc(g.text)}" aria-label="ข้อความ"><button type="button" class="btn sm ghost" data-gdel="${i}" aria-label="ลบช่วง">×</button></div>`).join("")}<button type="button" class="btn sm ghost" data-gadd>+ เพิ่มช่วง</button></div>`:""}`:""}
+      ${pdf?`<div class="f2"><div class="fld"><label for="fpSize">ขนาดตัวอักษร <small>pt</small></label><input id="fpSize" type="number" min="6" max="40" step="0.5" value="${esc(f.size||12)}"></div>
+        <div class="fld"><label for="fpAlign">จัดวาง</label><select id="fpAlign">${[["left","ชิดซ้าย"],["center","กึ่งกลาง"],["right","ชิดขวา"]].map(([k,l])=>`<option value="${k}"${(f.align||"left")===k?" selected":""}>${l}</option>`).join("")}</select></div></div>
+        <div class="f2"><div class="fld"><label for="fpX">ซ้าย · บน <small>pt</small></label><div class="row"><input id="fpX" type="number" step="0.5" value="${r1(f.x||0)}"><input id="fpY" type="number" step="0.5" value="${r1(f.y||0)}"></div></div>
+        <div class="fld"><label for="fpW">กว้าง · สูง <small>pt</small></label><div class="row"><input id="fpW" type="number" step="0.5" value="${r1(f.w||0)}"><input id="fpH" type="number" step="0.5" value="${r1(f.h||0)}"></div></div></div>`:""}
+      ${xl?`<div class="f2"><div class="fld"><label for="fpSheet">ชีต Excel</label><select id="fpSheet"><option value="">ไม่ผูก</option>${SHEETS.concat(f.sheet&&!SHEETS.includes(f.sheet)?[f.sheet]:[]).map(n=>`<option${f.sheet===n?" selected":""}>${esc(n)}</option>`).join("")}</select></div>
+        <div class="fld"><label for="fpCell">เซลล์ <small>เช่น B12</small></label><input id="fpCell" value="${esc(f.cell||"")}" maxlength="10" style="text-transform:uppercase"></div></div>`:""}
+      <button type="button" class="btn sm danger" data-del>ลบช่องนี้</button>`;
+    lockProps();
+  }
+  const paintAll=()=>{ paintBoxes(); paintList(); paintProps(); };
+  function paintLock(){
+    const el=$(".fe-lock",m);
+    el.textContent=LOCK===null?"กำลังเช็คว่าฉบับนี้มีใบที่กรอกแล้วไหม…"
+      :LOCK==="err"?"เช็คใบที่กรอกแล้วไม่ได้ ช่องเดิมจึงแก้ได้แค่ชื่อ ตำแหน่ง ขนาด ไว้ก่อน"
+      :"ฉบับนี้มีใบที่กรอกแล้ว ช่องเดิมแก้ได้แค่ชื่อ ตำแหน่ง ขนาด · ถ้าต้องลบหรือเปลี่ยนช่อง ให้สร้างฉบับใหม่";
+    el.classList.toggle("hide",LOCK===false);
+  }
+  function lockProps(){
+    if(!SEL||!locked(SEL)) return;
+    props.querySelectorAll("#fpKey,#fpType,[data-of],#fpGradeOf,[data-g],[data-gdel],[data-gadd],[data-del]").forEach(x=>{ x.disabled=true; });
+  }
+  props.addEventListener("input",e=>{
+    const f=SEL; if(!f) return; const id=e.target.id, val=e.target.value;
+    if(id==="fpKey") f.key=val.trim();
+    else if(id==="fpLabel") f.label=val;
+    else if(id==="fpMin") f.min=numOr(val);
+    else if(id==="fpMax") f.max=numOr(val);
+    else if(id==="fpSize") f.size=numOr(val);
+    else if(id==="fpCell") f.cell=val.trim().toUpperCase();
+    else if(/^fp[XYWH]$/.test(id)){ const k=id.slice(2).toLowerCase(), n=Number(val); if(isFinite(n)) f[k]=n; }
+    else if(e.target.dataset.g!=null){ const g=f.grade[+e.target.dataset.g], k=e.target.dataset.gk; g[k]=k==="text"?val:Number(val); }
+    else return;
+    paintBoxes(); paintList();
+  });
+  props.addEventListener("change",e=>{
+    const f=SEL; if(!f) return; const id=e.target.id;
+    if(id==="fpType"){ f.type=e.target.value; if(f.type!=="number"){ delete f.min; delete f.max; } if(f.type!=="sum") delete f.of; if(f.type!=="text"){ delete f.gradeOf; delete f.grade; } if(f.type==="sum"||f.type==="check") delete f.auto; paintAll(); }
+    else if(id==="fpAuto"){ if(e.target.value) f.auto=e.target.value; else delete f.auto; }
+    else if(id==="fpAlign") f.align=e.target.value;
+    else if(id==="fpSheet"){ if(e.target.value) f.sheet=e.target.value; else delete f.sheet; }
+    else if(id==="fpGradeOf"){ if(e.target.value){ f.gradeOf=e.target.value; if(!f.grade||!f.grade.length) f.grade=[{min:0,max:0,text:""}]; } else { delete f.gradeOf; delete f.grade; } paintProps(); }
+    else if(e.target.dataset.of!=null){ f.of=[...props.querySelectorAll("[data-of]:checked")].map(x=>x.dataset.of); }
+  });
+  props.addEventListener("click",e=>{
+    const f=SEL; if(!f) return;
+    if(e.target.closest("[data-del]")){ F=F.filter(x=>x!==f); F.forEach(x=>{ if(x.of) x.of=x.of.filter(k=>k!==f.key); if(x.gradeOf===f.key){ delete x.gradeOf; delete x.grade; } }); SEL=F[0]||null; paintAll(); }
+    else if(e.target.closest("[data-gadd]")){ f.grade=(f.grade||[]).concat([{min:0,max:0,text:""}]); paintProps(); }
+    else if(e.target.closest("[data-gdel]")){ f.grade.splice(+e.target.closest("[data-gdel]").dataset.gdel,1); paintProps(); }
+  });
+  list.addEventListener("click",e=>{ const b=e.target.closest("[data-k]"); if(!b) return; SEL=F.find(f=>f.key===b.dataset.k)||null;
+    if(SEL&&pdf&&(SEL.page||0)!==PAGE&&SEL.w>0){ PAGE=SEL.page||0; drawPage(); } paintAll(); });
+  const addx=$("[data-addx]",m); if(addx) addx.onclick=()=>{ const k=nextKey(); SEL={key:k,label:"ช่อง "+k.slice(1),type:"text"}; F.push(SEL); paintAll(); setTimeout(()=>{ const i=$("#fpLabel",m); if(i){ i.focus(); i.select(); } },0); };
+
+  /* ลาก: แปลงตำแหน่งเมาส์เป็น point ของหน้า */
+  let drag=null;
+  const toPt=e=>{ const r=stagePage.getBoundingClientRect(); return {x:Math.max(0,Math.min(PW,(e.clientX-r.left)/r.width*PW)),y:Math.max(0,Math.min(PH,(e.clientY-r.top)/r.height*PH))}; };
+  if(stagePage){
+    stagePage.addEventListener("pointerdown",e=>{
+      if(!stagePage.querySelector("canvas")||e.button>0) return;
+      const pt=toPt(e), box=e.target.closest(".fe-box");
+      if(box){ const f=F.find(x=>x.key===box.dataset.k); if(!f) return; SEL=f; drag={mode:e.target.tagName==="I"?"size":"move",f,pt,o:{x:f.x,y:f.y,w:f.w,h:f.h}}; }
+      else drag={mode:"new",pt,f:null};
+      stagePage.setPointerCapture(e.pointerId); e.preventDefault(); paintBoxes(); paintList();
+    });
+    stagePage.addEventListener("pointermove",e=>{
+      if(!drag) return; const pt=toPt(e), dx=pt.x-drag.pt.x, dy=pt.y-drag.pt.y;
+      if(drag.mode==="new"){
+        if(!drag.f){ if(Math.abs(dx)<3&&Math.abs(dy)<3) return; const k=nextKey(); drag.f={key:k,label:"ช่อง "+k.slice(1),type:"text",page:PAGE,size:12,align:"left",x:0,y:0,w:0,h:0}; F.push(drag.f); SEL=drag.f; }
+        Object.assign(drag.f,{x:r1(Math.min(pt.x,drag.pt.x)),y:r1(Math.min(pt.y,drag.pt.y)),w:r1(Math.abs(dx)),h:r1(Math.abs(dy))});
+      } else if(drag.mode==="move"){
+        drag.f.x=r1(Math.max(0,Math.min(PW-drag.o.w,drag.o.x+dx))); drag.f.y=r1(Math.max(0,Math.min(PH-drag.o.h,drag.o.y+dy)));
+      } else { drag.f.w=r1(Math.max(6,Math.min(PW-drag.o.x,drag.o.w+dx))); drag.f.h=r1(Math.max(6,Math.min(PH-drag.o.y,drag.o.h+dy))); }
+      paintBoxes();
+    });
+    const end=()=>{ if(!drag) return; const d=drag; drag=null;
+      if(d.mode==="new"&&d.f&&(d.f.w<4||d.f.h<4)){ F=F.filter(x=>x!==d.f); SEL=F[F.length-1]||null; }
+      paintAll();
+      if(d.mode==="new"&&d.f&&F.includes(d.f)) setTimeout(()=>{ const i=$("#fpLabel",m); if(i&&matchMedia("(min-width:901px)").matches){ i.focus(); i.select(); } },0); };
+    stagePage.addEventListener("pointerup",end); stagePage.addEventListener("pointercancel",end);
+  }
+  async function drawPage(){
+    try{ const bytes=await getBytes(ver.pdfFileId), sc=2, cv=await R.renderPage(bytes,PAGE,sc);
+      PW=cv.width/sc; PH=cv.height/sc;
+      stagePage.innerHTML=""; stagePage.appendChild(cv);
+      const n=+cv.dataset.pages||1, sel=$("#fePage",m);
+      if(n>1){ sel.innerHTML=Array.from({length:n},(_,i)=>`<option value="${i}"${i===PAGE?" selected":""}>หน้า ${i+1} จาก ${n}</option>`).join(""); sel.classList.remove("hide"); sel.onchange=()=>{ PAGE=+sel.value; drawPage(); }; }
+      paintBoxes();
+    }catch(e){ stagePage.innerHTML=`<div style="padding:60px;text-align:center;color:var(--text3)">เปิดไฟล์ PDF ไม่ได้: ${esc(e.message||e)}</div>`; }
+  }
+  if(xl) getBytes(ver.xlsxFileId).then(b=>R.loadLibs(["exceljs"]).then(()=>{ const wb=new ExcelJS.Workbook(); return wb.xlsx.load(b).then(()=>{ SHEETS=wb.worksheets.map(w=>w.name); paintProps(); }); })).catch(()=>{});
+  const clean=()=>F.map(f=>{ const o={}; Object.keys(f).forEach(k=>{ const v=f[k]; if(v===undefined||v===""||(Array.isArray(v)&&!v.length&&k!=="grade")) return; o[k]=v; });
+    if(!pdf){ ["page","x","y","w","h","size","align"].forEach(k=>delete o[k]); } return o; });
+  window.__fe={fields:()=>clone(clean())};
+  $("[data-save]",m).onclick=async()=>{
+    const fresh=S.get("templates",tplId)||t, fields=clean();
+    const test=Object.assign(noId(fresh),{versions:(fresh.versions||[]).map(x=>Number(x.v)===Number(v)?Object.assign({},x,{fields}):x),current:v});
+    let errs=C.validateTemplate(test);
+    if(LOCK!==false) errs=errs.concat(C.lockedFieldErrors((C.versionOf(fresh,v)||ver).fields||[],fields));
+    $(".fe-errs",m).innerHTML=errs.length?`<b>ยังบันทึกไม่ได้</b><ul>${errs.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:"";
+    if(errs.length) return;
+    const b=$("[data-save]",m); b.disabled=true; b.textContent="กำลังบันทึก…";
+    try{ await S.update("templates",tplId,{versions:test.versions}); close(); toast(`บันทึก ${fields.length} ช่องแล้ว`); }
+    catch(e){ toast(e.message||"บันทึกไม่สำเร็จ"); b.disabled=false; b.textContent="บันทึกช่อง"; }
+  };
+  paintList(); paintProps(); paintLock();
+  S.rpc("dl_history",{p_branches:null,p_from:null,p_to:null,p_tpl:tplId}).then(res=>{
+    if(!res||!res.ok) throw new Error("history");
+    const docs=res.docs||[];
+    LOCK=docs.length>=500||docs.some(d=>Number((d.data||{}).v)===Number(v));   // ครบ 500 = อาจมีเก่ากว่านั้น ล็อกไว้ก่อน
+  }).catch(()=>{ LOCK="err"; }).then(()=>{ if(!m.isConnected) return; paintLock(); paintProps(); });
+  if(pdf) drawPage();
+}
+
+function stat(){
+  const n=visibleTpls().length, at=S.loadedAt?new Date(S.loadedAt):null;
+  $("#note").textContent=`${n} แบบฟอร์ม`+(at?" · อัปเดต "+String(at.getHours()).padStart(2,"0")+":"+String(at.getMinutes()).padStart(2,"0"):"");
+}
+function paintTabs(){
+  $("#tabLam").classList.toggle("hide",!(can("lam-request")||can("lam-view")||can("lam-manage")));
+  { const n=lamPending(); $("#tabLam").textContent="ขอเคลือบ"+(n?` (${n})`:""); }
+  $("#tabAdmin").classList.toggle("hide",!can("manage"));
+}
+function renderAll(){ stat(); paintTabs(); renderDocs(); if(TAB==="hist") renderHist(); if(TAB==="lam") renderLam(); if(TAB==="admin") renderAdmin(); }
+function setTab(t){ if(t==="hist"&&TAB!=="hist") HIST=null; TAB=t;
+  [["docs","#tabDocs","#viewDocs"],["hist","#tabHist","#viewHist"],["lam","#tabLam","#viewLam"],["admin","#tabAdmin","#viewAdmin"]].forEach(([k,tb,vw])=>{
+    $(tb).setAttribute("aria-selected",k===t); $(vw).classList.toggle("hide",k!==t); });
+  renderAll(); }
+$("#tabDocs").onclick=()=>setTab("docs");
+$("#tabHist").onclick=()=>setTab("hist");
+$("#tabLam").onclick=()=>setTab("lam");
+$("#tabAdmin").onclick=()=>setTab("admin");
+$("#backBtn").onclick=()=>Hub.back();
+
+function gate(title,msg){
+  const g=document.createElement("div"); g.className="gate";
+  g.innerHTML=`<div class="box"><div class="em-ic">🔒</div><h2>${esc(title)}</h2><p>${msg}</p><button class="btn full">กลับหน้าหลัก</button></div>`;
+  $("button",g).onclick=()=>Hub.back(); document.body.appendChild(g);
+}
+
+(async()=>{
+  if(!Hub.guard()) return;
+  $("#me").textContent=ME();
+  if(S.hasCache()) renderAll();
+  await Cfg.load().catch(()=>null);
+  if(!can("view")) return gate("ไม่มีสิทธิ์เข้าระบบนี้","บัญชีนี้ยังไม่ได้รับสิทธิ์ในคลังเอกสาร<br>ขอสิทธิ์ได้จากผู้ดูแลฮับ (⚙️ → สิทธิ์ปุ่มแต่ละระบบ)");
+  try{ await S.refresh(); }
+  catch(e){ if(!S.hasCache()){ $("#note").textContent="เชื่อมต่อไม่สำเร็จ";
+      $("#dlGrid").innerHTML=`<div class="empty" style="grid-column:1/-1">โหลดข้อมูลไม่ได้ (${esc(e.message||e)})<br>ตรวจอินเทอร์เน็ตแล้วลองใหม่</div>`; return; }
+    toast("ใช้ข้อมูลที่โหลดไว้ล่าสุด"); }
+  renderAll();
+  S.onChange(renderAll);
+  S.startPolling(60000);
+})();
+</script>
+<script src="view-as.js"></script>
+</body>
+</html>

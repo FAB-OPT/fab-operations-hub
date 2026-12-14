@@ -15,7 +15,7 @@
    บัมพ์ทุกครั้งที่แก้ไฟล์นี้ · ถ้าหน้าเว็บเห็นเลขเก่ากว่าที่คาด จะเตือนให้ deploy ใหม่ */
 // บัมพ์เลขนี้ทุกครั้งที่แก้ไฟล์นี้ แล้วเช็คหลัง deploy ด้วย ?action=counts
 // (ถ้า counts คืนรายชื่อใบรับรองแทนตัวเลข = ยังเป็นตัวเก่าอยู่ ยังไม่ได้ deploy)
-var BACKEND_VERSION = '2026-09-23c';
+var BACKEND_VERSION = '2026-12-15a';
 
 var CACHE_SEC = 300;
 // 'round' = รุ่นที่ ณ ตอนส่งรายชื่อ (snapshot) — กันตารางอบรมเปลี่ยนแล้วรายชื่อเก่าย้ายรุ่นตาม
@@ -37,6 +37,7 @@ function doGet(e) {
     if (action === 'fqa-records')  return jsonOut(getFqaRecords((e && e.parameter && e.parameter.brand) || '', (e && e.parameter && e.parameter.since) || ''));
     if (action === 'fqa-record')   return jsonOut(getFqaRecord((e && e.parameter && e.parameter.id) || ''));
     if (action === 'mod-docs')    return jsonOut(getModDocs((e && e.parameter && e.parameter.app) || ''));
+    if (action === 'mod-file')    return jsonOut(getModFile((e && e.parameter && e.parameter.app) || '', (e && e.parameter && e.parameter.id) || ''));
     if (action === 'counts')       return jsonOut(getCounts());   // นับแถวอย่างเดียว ไม่ต้องโหลดข้อมูลทั้งก้อน
     if (action === 'clear-cache')  return jsonOut(clearAllCacheReturn());
     return jsonOut(getCertificates());
@@ -78,6 +79,7 @@ function doPost(e) {
     if (data.type === 'mod-update')         return jsonOut(saveModDoc(data.app, data.col, data.id, data.data, true, data.by, data.expect));
     if (data.type === 'mod-delete')         return jsonOut(deleteModDoc(data.app, data.col, data.id, data.expect));
     if (data.type === 'upload-mod-photo')   return jsonOut(uploadModPhoto(data.app, data.base64, data.filename));
+    if (data.type === 'upload-mod-file')    return jsonOut(uploadModFile(data.app, data.base64, data.filename));
     if (data.type === 'ko-mail')            return jsonOut(sendKitchenOrderMail_(data));
     if (data.type === 'clear-cache')        return jsonOut(clearAllCacheReturn());
     if (data.type === 'ocr-image')          return ocrImage(data.imageBase64, data.filename, data.mimeType);
@@ -1315,7 +1317,9 @@ function uploadFqaPhoto(base64, filename) {
 var MOD_APPS = {
   mx: { sheet: 'MeetExpense',    folder: 'Meeting Expense Photos', cols: ['config', 'rounds', 'claims', 'payees', 'payeeReq'] },
   bt: { sheet: 'BoothEquipment', folder: 'Booth Equipment Photos', cols: ['equipment', 'loans', 'meta'] },
-  ko: { sheet: 'KitchenOrder',   folder: 'Kitchen Order Files',    cols: ['items', 'orders', 'meta'] }
+  ko: { sheet: 'KitchenOrder',   folder: 'Kitchen Order Files',    cols: ['items', 'orders', 'meta'] },
+  /* คลังเอกสาร: ข้อมูลอยู่ Supabase อย่างเดียว (ไม่มีชีต) · ที่นี่เก็บแค่ไฟล์แบบฟอร์มใน Drive */
+  dl: { sheet: '',               folder: 'FAB Hub Doc Library',    cols: [] }
 };
 var MOD_HEADERS = ['col', 'id', 'updatedAt', 'updatedBy', 'json'];
 var MOD_CACHE_SEC = 600;
@@ -1348,6 +1352,7 @@ function _modExpectOk(cur, expect) {
 function getModDocs(app) {
   var a = _modApp(app);
   if (!a) return { ok: false, error: 'unknown app' };
+  if (!a.sheet) return { ok: false, error: 'no sheet for app' };
   var hit = null;
   try { var c = CacheService.getScriptCache().get(_modCacheKey(app)); if (c) hit = JSON.parse(c); } catch (e) { hit = null; }
   if (!hit) {
@@ -1446,6 +1451,50 @@ function uploadModPhoto(app, base64, filename) {
     return { ok: true, url: 'https://drive.google.com/thumbnail?id=' + file.getId() + '&sz=w1200', id: file.getId() };
   } catch (err) {
     return { ok: false, error: String(err) };
+  }
+}
+
+/* ไฟล์แบบฟอร์ม (PDF / Excel) ของโมดูล · เก็บแบบส่วนตัว (ไม่เปิดลิงก์สาธารณะ) อ่านกลับผ่าน getModFile เท่านั้น */
+var MOD_FILE_MIME = ['application/pdf', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'];
+function _modFolder(a) {
+  var it = DriveApp.getFoldersByName(a.folder);
+  return it.hasNext() ? it.next() : DriveApp.createFolder(a.folder);
+}
+function uploadModFile(app, base64, filename) {
+  try {
+    var a = _modApp(app);
+    if (!a) return { ok: false, error: 'unknown app' };
+    var raw = String(base64 || '');
+    if (!raw) return { ok: false, error: 'no file data' };
+    if (raw.length > 14000000) return { ok: false, error: 'file too large' };
+    var mm = raw.match(/^data:([^;]+);base64,/);
+    var mime = mm ? mm[1] : '';
+    if (MOD_FILE_MIME.indexOf(mime) < 0) return { ok: false, error: 'file type not allowed' };
+    var b64 = raw.split(',')[1] || '';
+    var ext = mime === 'application/pdf' ? '.pdf' : '.xlsx';
+    var name = String(filename || '').replace(/[^A-Za-z0-9_.\-]/g, '').slice(0, 80) || (app + '-' + Date.now() + ext);
+    var file = _modFolder(a).createFile(Utilities.newBlob(Utilities.base64Decode(b64), mime, name));
+    return { ok: true, id: file.getId() };
+  } catch (err) {
+    return { ok: false, error: String(err) };
+  }
+}
+function getModFile(app, id) {
+  try {
+    if (app !== 'dl') return { ok: false, error: 'unknown app' };   // ไฟล์ฟอร์มของคลังเอกสารเท่านั้น
+    var a = _modApp(app);
+    if (!a) return { ok: false, error: 'unknown app' };
+    if (!/^[A-Za-z0-9_\-]{10,120}$/.test(String(id || ''))) return { ok: false, error: 'invalid id' };
+    var file = DriveApp.getFileById(id);
+    var inFolder = false, ps = file.getParents();
+    while (ps.hasNext()) { if (ps.next().getName() === a.folder) { inFolder = true; break; } }
+    if (!inFolder) return { ok: false, error: 'not found' };
+    var blob = file.getBlob();
+    var mime = blob.getContentType();
+    if (MOD_FILE_MIME.indexOf(mime) < 0) return { ok: false, error: 'file type not allowed' };
+    return { ok: true, mime: mime, base64: Utilities.base64Encode(blob.getBytes()) };
+  } catch (err) {
+    return { ok: false, error: 'not found' };
   }
 }
 
