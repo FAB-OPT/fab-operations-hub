@@ -73,7 +73,6 @@ body.vocfull .vocwrap iframe{min-height:calc(100vh - 150px);height:calc(100vh - 
 .chip2.good{background:var(--green-soft);border-color:var(--green-line);color:var(--green-ink)}
 .chip2.bad{background:var(--red-soft);border-color:var(--red-line);color:var(--red-ink)}
 .chip2.st-new{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8}
-.chip2.st-doing{background:var(--gold-soft);border-color:var(--gold-line);color:var(--gold-ink)}
 .chip2.st-done{background:var(--green-soft);border-color:var(--green-line);color:var(--green-ink)}
 .chip2.auto{background:#f5f3ff;border-color:#ddd6fe;color:#6d28d9}
 .more{display:block;margin:12px auto 0}
@@ -257,10 +256,6 @@ body.fbfull .shell{max-width:none;padding:16px 24px 60px}   /* เต็มค�
 .ftb .tx{line-height:1.5;overflow-wrap:anywhere}.ftb .tx .gd{display:inline-block;margin-right:6px;font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;background:#e7f7ed;color:#14803c}
 .ftb .nt{font-size:13.5px;line-height:1.5;color:var(--text2);overflow-wrap:anywhere;min-width:180px}.ftb .nt .nt0{color:var(--text3)}
 .ftb .br{color:var(--text2);font-size:14px;white-space:nowrap}.ftb .bz{font-size:14px;white-space:nowrap}.ftb .dt{font-size:14px;color:var(--text3);white-space:nowrap;font-variant-numeric:tabular-nums}
-.sp{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;font-size:13.5px;font-weight:700;border:0;white-space:nowrap}
-.sp::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}.sp::after{content:"▾";font-size:10px;opacity:.7;margin-left:2px}
-.sp.new{background:#fde8e6;color:#b91c1c}.sp.doing{background:#fef3c7;color:#92400e}.sp.done{background:#e7f7ed;color:#14803c}.sp.na{background:var(--bg3);color:var(--text3)}.sp.na::before,.sp.na::after{display:none}
-.sp.ro{cursor:default}.sp.ro::after{display:none}
 .ft-f{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;font-size:13px;color:var(--text3)}
 @media(max-width:1040px){.fbg{grid-template-columns:minmax(0,1fr)}.fbk{grid-template-columns:repeat(2,minmax(0,1fr))}.fbtr{grid-template-columns:minmax(0,1fr)}.fbx{grid-template-columns:180px minmax(0,1fr);background:linear-gradient(to right,#f8f7f4 0 180px,var(--border) 180px 181px,var(--bg2) 181px)}}
 /* ═══ มือถือ: หมวดเป็นไทล์ 2 คอลัมน์ · กราฟรายเดือนเป็นแถบแนวนอน ═══ */
@@ -554,7 +549,6 @@ const PERM_DEFAULTS={ "view":TEAM.concat(["branch"]), "view-all":TEAM.concat(["b
 const can=a=>HubMod.can(PERM_KEY,a,PERM_DEFAULTS);
 
 const TYPES={good:"คำชม",complaint:"ข้อร้องเรียน",neutral:"ทั่วไป"};
-const STATUS={new:"ใหม่",doing:"กำลังติดตาม",done:"ปิดเรื่องแล้ว"};
 const CATS=["อาหาร/รสชาติ","บริการ/พนักงาน","ความสะอาด","ราคา/โปรโมชัน","รอนาน/คิว","บรรยากาศ/สถานที่","อื่น ๆ"];
 
 /* ───── ที่เก็บข้อมูล Facebook: IndexedDB (ตกไป localStorage ถ้าเปิดไม่ได้) ───── */
@@ -640,27 +634,26 @@ const isAdmin=()=>String(Hub.userRole()||"").toLowerCase()==="admin";
 
 /* ───── วาด ───── */
 const fmtD=d=>{ if(!d) return "—"; const [y,m,dd]=d.split("-"); return `${+dd}/${+m}/${+y+543}`; };
-/* สถานะติดตาม/หมวด/สี สำหรับหน้า Facebook */
-const FB={st:"",cat:""};
+/* หมวด/สี สำหรับหน้า Facebook */
+const FB={cat:""};
 const TH_MS=["ม.ค.","ก.พ.","มี.ค.","เม.ย.","พ.ค.","มิ.ย.","ก.ค.","ส.ค.","ก.ย.","ต.ค.","พ.ย.","ธ.ค."];
 const CAT_COL={"วัตถุดิบไม่สุก":"#DC2626","คุณภาพอาหาร":"#E8871E","การบริการ":"#2F9E4F","อื่นๆ":"#0AA3BF","ความสะอาด":"#8B5CF6","ความเร็ว":"#5B8DEF"};
 const PAL=["#E8871E","#2F9E4F","#0AA3BF","#8B5CF6","#E11D48","#5B8DEF","#8A93A3"];
 const CAT_MAP={"อาหาร/รสชาติ":"คุณภาพอาหาร","บริการ/พนักงาน":"การบริการ","ความสะอาด":"ความสะอาด","ราคา/โปรโมชัน":"อื่นๆ","รอนาน/คิว":"ความเร็ว","บรรยากาศ/สถานที่":"อื่นๆ","อื่น ๆ":"อื่นๆ"};
 const catOf=r=>{ const c=String(r.cat||"").trim(); return CAT_MAP[c]||c||"อื่นๆ"; };
 const catCol=c=>CAT_COL[c]||"#8A93A3";
-const stOf=r=>r.type==="complaint"?(r.status||"new"):(r.status||"");
 const bzmOf=r=>{ if(r.bzm) return r.bzm; try{ const m=(HubMod.Branches.raw()||{}).bzmMap||{}; return m[r.branchCode]||""; }catch(e){ return ""; } };
 const sDate=d=>{ if(!d) return "—"; const [y,m,dd]=d.split("-"); return `${+dd}/${+m}/${(+y+543)%100}`; };
 const TH_MF=["มกราคม","กุมภาพันธ์","มีนาคม","เมษายน","พฤษภาคม","มิถุนายน","กรกฎาคม","สิงหาคม","กันยายน","ตุลาคม","พฤศจิกายน","ธันวาคม"];
 const monLbl=mo=>{ const [y,m]=mo.split("-"); return `${TH_MF[+m-1]} ${+y+543}`; };
-/* รายการหลังกรอง เดือน/แบรนด์/สาขา/ประเภท/ค้นหา (ยังไม่กรองสถานะ/หมวด) */
+/* รายการหลังกรอง เดือน/แบรนด์/สาขา/ประเภท/ค้นหา (ยังไม่กรองหมวด) */
 function baseFiltered(anyMonth){
   const q=($("#fQ").value||"").trim().toLowerCase(), mo=anyMonth?"":$("#fMonth").value, br=$("#fBrand").value, bc=$("#fBranch").value, bz=$("#fBzm").value, ty=$("#fType").value;
   return ALL().filter(inScope).filter(r=>(!mo||(r.date||"").slice(0,7)===mo)&&(!br||r.brand===br)&&(!bc||r.branchCode===bc)&&(!bz||bzmOf(r)===bz)&&(!ty||r.type===ty)
-    &&(!q||[r.text,r.who,r.branchLabel,r.cat,r.note,r.owner,bzmOf(r)].join(" ").toLowerCase().includes(q)))
+    &&(!q||[r.text,r.who,r.branchLabel,r.cat,r.note,bzmOf(r)].join(" ").toLowerCase().includes(q)))
     .sort((a,b)=>(b.date||"").localeCompare(a.date||"")||(b.createdAt||"").localeCompare(a.createdAt||"")); }
-/* รายการที่แสดงในตาราง/ส่งออก = กรองสถานะ + หมวดด้วย */
-function filtered(){ return baseFiltered().filter(r=>(!FB.st||stOf(r)===FB.st)&&(!FB.cat||catOf(r)===FB.cat)); }
+/* รายการที่แสดงในตาราง/ส่งออก = กรองหมวดด้วย */
+function filtered(){ return baseFiltered().filter(r=>!FB.cat||catOf(r)===FB.cat); }
 function fillFilters(){
   const keep={mo:$("#fMonth").value,br:$("#fBrand").value,bc:$("#fBranch").value,bz:$("#fBzm").value};
   const V0=ALL().filter(inScope);
@@ -770,16 +763,6 @@ document.addEventListener("keydown",e=>{ if(e.key==="Escape") closeDD(); });
   window.syncFbTags=tags; setInterval(tags,500); tags();
 })();
 function renderFb(){ markFilters(); const B=baseFiltered(); renderTrend(); renderSum(B); renderInbox(B,filtered()); }
-/* เปลี่ยนสถานะติดตามทีละขั้น ใหม่ → กำลังติดตาม → ปิดแล้ว → ใหม่ */
-async function cycleStatus(id){
-  if(!can("manage")) return toast("ไม่มีสิทธิ์เปลี่ยนสถานะ");
-  const r=ALL().find(x=>x.id===id); if(!r) return;
-  const order=["new","doing","done"], next=order[(order.indexOf(stOf(r)||"new")+1)%3];
-  if(r.central){ const ex=r.ex||{}, patch={status:next,closedAt:next==="done"?(ex.closedAt||today()):""};
-    try{ await FBStore.setExtra(r.rowId,patch,Hub.fullName()); }catch(e){ return toast("บันทึกไม่สำเร็จ: "+(e.message||e)); }
-    r.status=next; r.ex=Object.assign({},ex,patch); }
-  else { r.status=next; r.updatedAt=new Date().toISOString(); r.updatedBy=Hub.fullName(); try{ await DB.put(r); }catch(e){ return toast("บันทึกไม่สำเร็จ"); } }
-  renderFb(); toast("สถานะ: "+STATUS[next]); }
 
 /* ───── หน้าต่างกรอก/แก้ ───── */
 function modal(title,body,onSave,saveTxt="บันทึก",extra){
@@ -795,9 +778,9 @@ function modal(title,body,onSave,saveTxt="บันทึก",extra){
   $("#modalHost").appendChild(m); return m; }
 function sel(id,opts,val){ return `<select id="${id}">${opts.map(([v,t])=>`<option value="${esc(v)}" ${String(v)===String(val)?"selected":""}>${esc(t)}</option>`).join("")}</select>`; }
 function form(r){
-  if(r&&r.central) return formCentral(r);
+  if(r&&r.central) return viewOnly(r);
   if(!can("manage")){ if(r){ viewOnly(r); } else toast("ไม่มีสิทธิ์เพิ่มข้อมูล"); return; }
-  const isNew=!r; r=r||{id:uid(),date:today(),type:"neutral",status:"new",createdAt:new Date().toISOString()};
+  const isNew=!r; r=r||{id:uid(),date:today(),type:"neutral",createdAt:new Date().toISOString()};
   const sc0=scopeCodes(), brs=BR().filter(b=>!b.closed&&(!sc0||sc0.has(b.code))), b0=r.branchCode||"";
   const wrap=document.createElement("div");
   wrap.innerHTML=`<div class="fbgrid"><div class="field"><label>วันที่คอมเมนต์</label><input type="date" id="x_date" value="${esc(r.date||today())}"></div>
@@ -805,11 +788,7 @@ function form(r){
     <div class="field"><label>สาขา</label>${sel("x_branch",[["","— ไม่ระบุ —"]].concat(brs.map(b=>[b.code,b.code+" "+b.name+(b.brandName?" · "+b.brandName:"")])),b0)}</div>
     <div class="field"><label>ข้อความ</label><textarea id="x_text" maxlength="3000">${esc(r.text||"")}</textarea></div>
     <div class="fbgrid"><div class="field"><label>ประเภท</label>${sel("x_type",Object.entries(TYPES),r.type||"neutral")}</div>
-    <div class="field"><label>หมวดเรื่อง</label>${sel("x_cat",[["","— ไม่ระบุ —"]].concat(CATS.map(c=>[c,c])),r.cat||"")}</div></div>
-    <div class="fbgrid"><div class="field"><label>สถานะติดตาม</label>${sel("x_status",Object.entries(STATUS),r.status||"new")}</div>
-    <div class="field"><label>ผู้รับผิดชอบ</label><input id="x_owner" value="${esc(r.owner||"")}" maxlength="60"></div></div>
-    <div class="field"><label>ลิงก์โพสต์ / คอมเมนต์</label><input id="x_link" type="url" placeholder="https://facebook.com/…" value="${esc(r.link||"")}"></div>
-    <div class="field"><label>หมายเหตุ / การแก้ไข</label><input id="x_note" value="${esc(r.note||"")}" maxlength="300"></div>`;
+    <div class="field"><label>หมวดเรื่อง</label>${sel("x_cat",[["","— ไม่ระบุ —"]].concat(CATS.map(c=>[c,c])),r.cat||"")}</div></div>`;
   let del=null;
   if(!isNew&&can("delete")){ del=Object.assign(document.createElement("button"),{className:"btn no",textContent:"ลบ",type:"button",style:"margin-left:auto"});
     del.onclick=async()=>{ if(!confirm("ลบรายการนี้?")) return; await DB.del(r.id); DATA=DATA.filter(x=>x.id!==r.id); mm.remove(); refresh(); toast("ลบแล้ว"); }; }
@@ -817,11 +796,15 @@ function form(r){
     const text=$("#x_text",wrap).value.trim(); if(!text){ toast("ใส่ข้อความคอมเมนต์ก่อน"); return false; }
     const bc=$("#x_branch",wrap).value, b=bc?BR().find(x=>x.code===bc):null;
     const typeNow=$("#x_type",wrap).value, auto=(r.auto&&typeNow===r.type&&text===r.text);
-    const rec=Object.assign({},r,{date:$("#x_date",wrap).value||today(),who:$("#x_who",wrap).value.trim(),text,type:typeNow,cat:$("#x_cat",wrap).value,status:$("#x_status",wrap).value,
-      owner:$("#x_owner",wrap).value.trim(),link:$("#x_link",wrap).value.trim(),note:$("#x_note",wrap).value.trim(),
+    const rec=Object.assign({},r,{date:$("#x_date",wrap).value||today(),who:$("#x_who",wrap).value.trim(),text,type:typeNow,cat:$("#x_cat",wrap).value,
       branchCode:b?b.code:"",branchLabel:b?(b.code+" "+b.name):"",brand:b?b.brandName:"",auto,updatedAt:new Date().toISOString(),updatedBy:Hub.fullName()});
     await DB.put(rec); const i=DATA.findIndex(x=>x.id===rec.id); if(i>=0) DATA[i]=rec; else DATA.push(rec); refresh(); toast("บันทึกแล้ว"); },"บันทึก",del); }
-function viewOnly(r){ const w=document.createElement("div"); w.innerHTML=`<div class="cmt-top"><span class="chip2 ${r.type==="good"?"good":r.type==="complaint"?"bad":""}">${TYPES[r.type]||"ทั่วไป"}</span><b>${esc(r.who||"ไม่ระบุชื่อ")}</b><span class="cmt-sub">${fmtD(r.date)}${r.branchLabel?" · "+esc(r.branchLabel):""}</span></div><div class="cmt-text" style="margin-top:8px">${esc(r.text)}</div>`; modal("คอมเมนต์",w,null); }
+function viewOnly(r){ const w=document.createElement("div"), ex=r.ex||{};
+  w.innerHTML=`<div class="cmt-top"><span class="chip2 ${r.type==="good"?"good":r.type==="complaint"?"bad":""}">${TYPES[r.type]||"ทั่วไป"}</span>${r.cat?`<span class="chip2">${esc(r.cat)}</span>`:""}${r.who?`<b>${esc(r.who)}</b>`:""}<span class="cmt-sub">${fmtD(r.date)}${r.branchLabel?" · "+esc(r.branchLabel):""}${r.bzm?" · BZM "+esc(r.bzm):""}</span></div>
+    <div class="cmt-text" style="margin-top:8px">${esc(r.text)}</div>
+    ${ex.docNo||ex.cost||ex.severity?`<div class="impnote" style="margin-top:10px">${[ex.docNo&&"เลขที่เอกสาร "+esc(ex.docNo),ex.cost&&"ค่าใช้จ่าย "+esc(ex.cost),ex.severity&&"ความรุนแรง "+esc(ex.severity)].filter(Boolean).join(" · ")}</div>`:""}
+    ${r.note?`<div class="impnote" style="margin-top:10px">หมายเหตุ: ${esc(r.note)}</div>`:""}`;
+  modal(r.central?"เคส Facebook":"คอมเมนต์",w,null); }
 
 /* วางหลายรายการ: บรรทัดละคอมเมนต์ (ใส่ชื่อ | ข้อความ ได้) */
 function pasteForm(){
@@ -835,22 +818,21 @@ function pasteForm(){
     const lines=$("#p_text",wrap).value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean); if(!lines.length){ toast("ยังไม่ได้ใส่คอมเมนต์"); return false; }
     const bc=$("#p_branch",wrap).value, b=bc?BR().find(x=>x.code===bc):null, d=$("#p_date",wrap).value||today(), now=new Date().toISOString();
     const rows=lines.map(l=>{ let who="",text=l; const m=l.match(/^(.{1,60}?)\s*\|\s*(.+)$/); if(m){ who=m[1]; text=m[2]; }
-      return {id:uid(),date:d,who,text,type:classify(text),cat:guessCat(text),status:"new",branchCode:b?b.code:"",branchLabel:b?b.code+" "+b.name:"",brand:b?b.brandName:"",auto:true,createdAt:now,createdBy:Hub.fullName()}; });
+      return {id:uid(),date:d,who,text,type:classify(text),cat:guessCat(text),branchCode:b?b.code:"",branchLabel:b?b.code+" "+b.name:"",brand:b?b.brandName:"",auto:true,createdAt:now,createdBy:Hub.fullName()}; });
     await DB.put(rows); DATA=DATA.concat(rows); refresh(); toast(`เพิ่ม ${rows.length} รายการ`); },"เพิ่มทั้งหมด"); }
 
 /* นำเข้าไฟล์ (CSV / Excel): หาหัวคอลัมน์ในไม่เกิน 10 แถวแรก */
 const COLS={date:/วันที่|date|time|created|เวลา/i,branch:/สาขา|branch|page|เพจ|store/i,who:/ชื่อ|name|ผู้แสดง|user|from|โปรไฟล์|profile/i,
-  text:/ข้อความ|คอมเม|comment|message|ความคิดเห็น|content|รีวิว|review/i,type:/ประเภท|type|sentiment|ความรู้สึก/i,link:/ลิงก์|link|url|permalink/i,cat:/หมวด|category/i,status:/สถานะ|status/i,owner:/ผู้รับผิดชอบ|owner/i,note:/หมายเหตุ|note/i};
+  text:/ข้อความ|คอมเม|comment|message|ความคิดเห็น|content|รีวิว|review/i,type:/ประเภท|type|sentiment|ความรู้สึก/i,cat:/หมวด|category/i,note:/หมายเหตุ|note/i};
 function parseSheet(rows){
   let h=-1,map={}; for(let i=0;i<Math.min(10,rows.length);i++){ const m={}; (rows[i]||[]).forEach((c,j)=>{ const s=String(c||""); Object.keys(COLS).forEach(k=>{ if(m[k]==null&&COLS[k].test(s)) m[k]=j; }); }); if(m.text!=null){ h=i; map=m; break; } }
   if(h<0) return null; const out=[], now=new Date().toISOString();
   rows.slice(h+1).forEach(r=>{ const text=String((r[map.text]??"")).trim(); if(!text) return;
     const typeRaw=String(map.type!=null?(r[map.type]??""):"").trim(); let type=/ชม|good|positive|พอใจ/i.test(typeRaw)&&!/ไม่พอใจ/.test(typeRaw)?"good":/ร้องเรียน|complain|negative|ไม่พอใจ|แย่/i.test(typeRaw)?"complaint":"";
     const auto=!type; if(!type) type=classify(text);
-    const b=matchBranch(map.branch!=null?r[map.branch]:""), stRaw=String(map.status!=null?(r[map.status]??""):"");
+    const b=matchBranch(map.branch!=null?r[map.branch]:"");
     out.push({id:uid(),date:toISO(map.date!=null?r[map.date]:"")||today(),who:String(map.who!=null?(r[map.who]??""):"").trim(),text,type,cat:String(map.cat!=null?(r[map.cat]??""):"").trim()||guessCat(text),
-      status:/ปิด|done|เรียบร้อย/i.test(stRaw)?"done":/ติดตาม|doing|กำลัง/i.test(stRaw)?"doing":"new",
-      owner:String(map.owner!=null?(r[map.owner]??""):"").trim(),note:String(map.note!=null?(r[map.note]??""):"").trim(),link:String(map.link!=null?(r[map.link]??""):"").trim(),
+      note:String(map.note!=null?(r[map.note]??""):"").trim(),
       branchCode:b?b.code:"",branchLabel:b?b.code+" "+b.name:String(map.branch!=null?(r[map.branch]??""):"").trim(),brand:b?b.brandName:"",auto,createdAt:now,createdBy:Hub.fullName(),src:"import"}); });
   return out; }
 async function importFile(f){
@@ -866,9 +848,9 @@ async function importFile(f){
 function exportCsv(){
   if(!can("export")) return toast("ไม่มีสิทธิ์ส่งออก");
   const L=filtered(); if(!L.length) return toast("ไม่มีข้อมูลให้ส่งออก");
-  const head=["วันที่","สาขา","แบรนด์","ผู้แสดงความคิดเห็น","ข้อความ","ประเภท","หมวด","สถานะ","ผู้รับผิดชอบ","ลิงก์","หมายเหตุ"];
+  const head=["วันที่","สาขา","แบรนด์","ผู้แสดงความคิดเห็น","ข้อความ","ประเภท","หมวด","หมายเหตุ"];
   const q=v=>'"'+String(v==null?"":v).replace(/"/g,'""')+'"';
-  const csv="﻿"+[head.map(q).join(",")].concat(L.map(r=>[r.date,r.branchLabel,r.brand,r.who,r.text,TYPES[r.type],r.cat,STATUS[r.status||"new"],r.owner,r.link,r.note].map(q).join(","))).join("\r\n");
+  const csv="﻿"+[head.map(q).join(",")].concat(L.map(r=>[r.date,r.branchLabel,r.brand,r.who,r.text,TYPES[r.type],r.cat,r.note].map(q).join(","))).join("\r\n");
   const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"})); a.download=`facebook-feedback-${today()}.csv`; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); }
 
 function refresh(){ fillFilters(); renderFb(); updateHomeTile(); }
@@ -876,28 +858,13 @@ function refresh(){ fillFilters(); renderFb(); updateHomeTile(); }
 /* ───── เคส Facebook ที่ลงระบบแล้ว (อ่านจาก Supabase) ───── */
 const ALL=()=>DATA.concat(CFB).filter(r=>!isJD(r));
 function toRec(x){ const ex=x.extra||{}, code=(String(x.br).match(/^(\d{4})/)||[])[1]||"", hb=HubMod.Branches.list(true).find(b=>b.code===code);
-  return {id:"c"+x.id,rowId:x.id,central:true,date:String(x.d).slice(0,10),who:"",text:x.c,type:x.ty==="พอใจ"?"good":"complaint",cat:x.sub,status:ex.status||"new",owner:ex.owner||"",note:ex.note||"",link:ex.link||"",
+  return {id:"c"+x.id,rowId:x.id,central:true,date:String(x.d).slice(0,10),who:"",text:x.c,type:x.ty==="พอใจ"?"good":"complaint",cat:x.sub,note:ex.note||"",
     branchCode:code,branchLabel:x.br,brand:({KT:"Santa Fe KT",FS:"Santa Fe FS",JD:"เจ๊แดง"})[x.b]||(hb?hb.brandName:"ซานตาเฟ่"),bzm:x.z,ex}; }
 async function loadFbCentral(){
   try{ const st=await FBStore.ready(); if(!st.ok){ CFB=[]; $("#fbHint").hidden=false; $("#fbHint").textContent=st.why==="nosql"?"ยังไม่ได้สร้างตารางเก็บข้อมูลกลาง — แสดงเฉพาะรายการที่เก็บในเครื่องนี้":"ต่อฐานข้อมูลกลางไม่ได้ — แสดงเฉพาะรายการที่เก็บในเครื่องนี้"; return refresh(); }
     CFB=(await FBStore.liveRows("facebook",null,"id,b,d,ty,br,z,o,c,sub,extra")).map(toRec); }
   catch(e){ console.error(e); }
   refresh(); }
-/* เคสจากข้อมูลกลาง: แก้ได้เฉพาะช่องติดตาม (สถานะ · ผู้รับผิดชอบ · หมายเหตุ · ลิงก์) — เนื้อหาเคสแก้ที่หน้านำเข้า & อนุมัติ */
-function formCentral(r){
-  if(!can("manage")) return viewOnly(r);
-  const w=document.createElement("div"), ex=r.ex||{};
-  w.innerHTML=`<div class="cmt-top"><span class="chip2 bad">ข้อร้องเรียน</span>${r.cat?`<span class="chip2">${esc(r.cat)}</span>`:""}<span class="cmt-sub">${fmtD(r.date)} · ${esc(r.branchLabel)}${r.bzm?" · BZM "+esc(r.bzm):""}</span></div>
-    <div class="cmt-text" style="margin:8px 0 12px">${esc(r.text)}</div>
-    ${ex.docNo||ex.cost||ex.severity?`<div class="impnote" style="margin:-4px 0 10px">${[ex.docNo&&"เลขที่เอกสาร "+esc(ex.docNo),ex.cost&&"ค่าใช้จ่าย "+esc(ex.cost),ex.severity&&"ความรุนแรง "+esc(ex.severity)].filter(Boolean).join(" · ")}</div>`:""}
-    <div class="fbgrid"><div class="field"><label>สถานะติดตาม</label>${sel("c_status",Object.entries(STATUS),r.status||"new")}</div>
-    <div class="field"><label>ผู้รับผิดชอบ</label><input id="c_owner" value="${esc(r.owner||"")}" maxlength="60"></div></div>
-    <div class="field"><label>ลิงก์โพสต์ / คอมเมนต์</label><input id="c_link" type="url" value="${esc(r.link||"")}"></div>
-    <div class="field"><label>หมายเหตุ / การแก้ไข</label><textarea id="c_note" rows="4" maxlength="3000">${esc(r.note||"")}</textarea></div>`;
-  modal("ติดตามเคส Facebook",w,async()=>{
-    const status=$("#c_status",w).value, patch={status,owner:$("#c_owner",w).value.trim(),link:$("#c_link",w).value.trim(),note:$("#c_note",w).value.trim(),closedAt:status==="done"?(ex.closedAt||today()):""};
-    try{ await FBStore.setExtra(r.rowId,patch,Hub.fullName()); }catch(e){ toast("บันทึกไม่สำเร็จ: "+(e.message||e)); return false; }
-    Object.assign(r,{status,owner:patch.owner,link:patch.link,note:patch.note,ex:Object.assign({},ex,patch)}); refresh(); toast("บันทึกแล้ว"); }); }
 
 /* ───── ช่องทาง ───── */
 function fitVoc(){ const f=$("#vocFrame"); try{ const d=f.contentDocument; if(!d||!d.documentElement) return;
@@ -946,13 +913,10 @@ $("#fMonth2").addEventListener("change",()=>{ $("#fMonth").value=$("#fMonth2").v
 $("#fBzm").addEventListener("change",()=>{ fillBranchOpts(); SHOWN=40; renderFb(); });
 ["fQ","fMonth","fBrand","fBranch","fType"].forEach(id=>{ const e=$("#"+id); e.addEventListener(id==="fQ"?"input":"change",()=>{ SHOWN=40; renderFb(); }); });
 $("#viewFb").addEventListener("click",e=>{
-  const t=e.target.closest("[data-fbtab]"); if(t){ FB.st=t.dataset.fbtab; SHOWN=40; return renderFb(); }
   const c=e.target.closest("[data-fbcat]"); if(c){ FB.cat=FB.cat===c.dataset.fbcat?"":c.dataset.fbcat; SHOWN=40; return renderFb(); }
   const tm=e.target.closest("[data-trm]"); if(tm){ const f=$("#fMonth"); f.value=f.value===tm.dataset.trm?"":tm.dataset.trm; SHOWN=40; return renderFb(); }
   const bd=e.target.closest("[data-fbbrand]"); if(bd){ const f=$("#fBrand"); f.value=f.value===bd.dataset.fbbrand?"":bd.dataset.fbbrand; SHOWN=40; return renderFb(); }
-
-  const st=e.target.closest("[data-fbst]"); if(st){ e.stopPropagation(); return cycleStatus(st.dataset.fbst); }
-  const row=e.target.closest("tr[data-fbid]"); if(row){ const r=ALL().find(x=>x.id===row.dataset.fbid); if(r) form(r); } });
+ });
 
 /* ───── ข้อมูลกลาง VOC (Supabase FAB HUB) → ส่งเข้าแดชบอร์ดใน iframe ───── */
 const sameOrigin=e=>e.origin===location.origin||e.origin==="null";

@@ -145,7 +145,6 @@
     revoke: function (batchId) {
       return sb().rpc('fb_revoke', { p_batch: batchId }).then(ok).then(function (r) { if (!r.ok) throw new Error(r.error); return r; });
     },
-    /* ช่องติดตามของเคส Facebook ที่ลงระบบแล้ว */
     /* จำนวนแถวที่ลงระบบแล้วในช่วงวันที่/แบรนด์ (ใช้บอกว่าโหมดแทนที่จะลบกี่แถว) */
     countLive: function (channel, from, to, brands, ty) {
       var q = sb().from('fb_rows').select('id', { head: true, count: 'exact' }).eq('channel', channel).eq('state', 'live').gte('d', from).lte('d', to);
