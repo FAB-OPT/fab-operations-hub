@@ -577,6 +577,25 @@
     return { rows: rows, csat: [], stats: st };
   }
 
-  var api = { rptKind: rptKind, parseVocReport: parseVocReport, textKey: textKey, vsKind: vsKind, parseVocSummary: parseVocSummary, OWNER_OF: OWNER_OF, FS_ZONE: FS_ZONE, DEFINED_SUBS: DEFINED_SUBS, suggestSub: suggestSub, parseRaw: parseRaw, parseFb: parseFb, parseCsatSummary: parseCsatSummary, monthFromName: monthFromName, FB_CATS: FB_CATS, flagsOf: flagsOf, FLAG_LABEL: FLAG_LABEL, CAT: CAT, isNoise: isNoise, maskPii: maskPii, hasPii: hasPii, parseDT: parseDT, MAINS: [M_Q, M_S, M_O] };
+  /* ชีต → ตาราง (แบบ sheet_to_json header:1) และเติมค่าในช่องที่ผสานเซลล์ (merge) ให้ทุกแถว
+     Excel เก็บค่าไว้แค่ช่องบนซ้ายของช่องผสาน แถวอื่นอ่านได้ค่าว่าง เช่น วันที่ผสาน 3 แถว
+     → แถว 2-3 ไม่มีวันที่ แล้วถูกเดาเป็นวันที่ 1 ของเดือน */
+  function sheetAoa(X, ws) {
+    var aoa = X.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null });
+    var ms = ws['!merges'] || [];
+    if (!ms.length || !ws['!ref']) return aoa;
+    var o = X.utils.decode_range(ws['!ref']).s;
+    ms.forEach(function (m) {
+      var top = aoa[m.s.r - o.r], v = top ? top[m.s.c - o.c] : null;
+      if (v == null || v === '') return;
+      for (var r = m.s.r; r <= m.e.r; r++) {
+        var row = aoa[r - o.r]; if (!row) continue;
+        for (var c = m.s.c; c <= m.e.c; c++) if (c - o.c >= 0 && (row[c - o.c] == null || row[c - o.c] === '')) row[c - o.c] = v;
+      }
+    });
+    return aoa;
+  }
+
+  var api = { sheetAoa: sheetAoa, rptKind: rptKind, parseVocReport: parseVocReport, textKey: textKey, vsKind: vsKind, parseVocSummary: parseVocSummary, OWNER_OF: OWNER_OF, FS_ZONE: FS_ZONE, DEFINED_SUBS: DEFINED_SUBS, suggestSub: suggestSub, parseRaw: parseRaw, parseFb: parseFb, parseCsatSummary: parseCsatSummary, monthFromName: monthFromName, FB_CATS: FB_CATS, flagsOf: flagsOf, FLAG_LABEL: FLAG_LABEL, CAT: CAT, isNoise: isNoise, maskPii: maskPii, hasPii: hasPii, parseDT: parseDT, MAINS: [M_Q, M_S, M_O] };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else global.FBImport = api;
 })(typeof window !== 'undefined' ? window : globalThis);
