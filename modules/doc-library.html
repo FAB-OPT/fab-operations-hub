@@ -42,6 +42,31 @@
 .dl-acts .btn{flex:1 1 auto}
 .soon{margin-top:18px}
 
+/* ประวัติ */
+.h-tools{display:grid;grid-template-columns:minmax(0,1.6fr) repeat(3,minmax(0,1fr));gap:10px;margin:18px 0 6px;align-items:end}
+.h-tools .fld{margin:0}
+.h-tools .fld label{font-size:12px}
+.h-sum{font-size:12.5px;color:var(--text3);margin:8px 2px 10px;font-weight:600}
+.hlist{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg);overflow:hidden}
+.hrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--border)}
+.hrow:last-child{border-bottom:0}
+.hrow .t{font-weight:800;font-size:14.5px;line-height:1.35;overflow-wrap:anywhere}
+.hrow .t small{font-weight:600;color:var(--text3);font-size:12.5px;margin-left:6px}
+.hrow .m{font-size:12.5px;color:var(--text3);margin-top:2px;display:flex;flex-wrap:wrap;gap:2px 10px}
+.hrow .m b{color:var(--text2);font-weight:700}
+.hrow .a{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.hview .modal-body{padding:16px 20px}
+.hview .pv{background:#fff;border:1px solid var(--border);border-radius:10px;overflow:auto;max-height:calc(100vh - 260px);position:relative;min-height:160px}
+.hview .pv canvas{display:block;width:100%;height:auto}
+.hview .pvmsg{padding:40px 16px;text-align:center;color:var(--text3);font-size:13px}
+.dropnote{margin:0 0 14px;padding:10px 12px;border-radius:10px;background:var(--gold-soft);border:1px solid var(--gold-line);color:var(--gold-ink);font-size:13px;font-weight:600}
+@media(max-width:760px){
+  .h-tools{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .h-tools .q{grid-column:1/-1}
+  .hrow{grid-template-columns:minmax(0,1fr)}
+  .hrow .a{justify-content:flex-start}
+}
+
 /* หน้าต่างกรอกฟอร์ม: ช่องกรอกซ้าย · ตัวอย่าง PDF ขวา */
 /* จอกว้าง: หน้าต่างสูงไม่เกินจอ ปุ่มบันทึกอยู่ในจอเสมอ · ช่องกรอกกับตัวอย่างเลื่อนแยกกัน */
 .modal.dlf{max-width:1120px;display:flex;flex-direction:column;max-height:calc(100vh - 48px)}
@@ -321,7 +346,7 @@ function fillDialog(t,mode,preset){
       if(keep){
         const rec=C.buildFill(t,v,{branchCode:code,filler,nowISO:new Date().toISOString()});
         rec.tplName=t.name; rec.branchName=branchName();
-        await S.set("fills",C.newId("f"),rec);
+        await S.set("fills",C.newId("f"),rec); HIST=null;
       }
       btn.textContent="กำลังเตรียมไฟล์…";
       if(pdfMode){ const out=await R.fillPdf(await pdfBytes(),fields,v); R.printPdf(out,fileName(t,"pdf",code)); }
@@ -335,7 +360,96 @@ function fillDialog(t,mode,preset){
 }
 
 /* ───── แท็บอื่น (ทำต่อในงานถัดไป) ───── */
-function renderHist(){ $("#viewHist").innerHTML=`<div class="empty soon">ประวัติใบที่กรอกแล้ว จะแสดงที่นี่</div>`; }
+/* ───── แท็บประวัติ ─────
+   สาขาเห็นเฉพาะของตัวเอง (กรองที่ RPC เพื่อไม่ดึงของสาขาอื่นมา · ไม่ใช่การกันสิทธิ์ ฐานข้อมูลเปิดอยู่)
+   ช่วงวันที่/สาขา/ฟอร์ม = ดึงใหม่จากฐานข้อมูล · ช่องค้นหา = กรองในเครื่อง */
+let HIST=null, HIST_ERR="", HIST_SEQ=0;
+const histAll=()=>can("history-all")&&!isBranch();
+const addDaysISO=(iso,d)=>{ const t=new Date(iso+"T00:00:00Z"); t.setUTCDate(t.getUTCDate()+d); return t.toISOString().slice(0,10); };
+function histShell(){
+  const v=$("#viewHist"); if(v.dataset.built) return; v.dataset.built="1";
+  const tpls=TPLS().sort((a,b)=>String(a.name).localeCompare(String(b.name),"th"));
+  v.innerHTML=`<div class="h-tools">
+      <div class="fld q"><label for="hQ">ค้นหา</label><input id="hQ" type="search" placeholder="ชื่อพนักงาน ข้อความในช่อง หรือชื่อฟอร์ม" autocomplete="off"></div>
+      <div class="fld"><label for="hFrom">ตั้งแต่</label><input id="hFrom" type="date" value="${addDaysISO(today(),-90)}"></div>
+      <div class="fld"><label for="hTo">ถึง</label><input id="hTo" type="date" value="${today()}"></div>
+      ${histAll()?`<div class="fld"><label for="hBranch">สาขา</label><select id="hBranch"><option value="">ทุกสาขา</option>${Branches.list(true).map(b=>`<option value="${esc(b.code)}">${esc(b.code+" "+b.name)}</option>`).join("")}</select></div>`
+        :`<div class="fld"><label for="hTpl">แบบฟอร์ม</label><select id="hTpl"><option value="">ทุกฟอร์ม</option>${tpls.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")}</select></div>`}
+    </div><div class="h-sum" id="hSum"></div><div id="hList"></div>`;
+  $("#hQ",v).addEventListener("input",paintHist);
+  ["hFrom","hTo","hBranch","hTpl"].forEach(id=>{ const e=$("#"+id,v); if(e) e.addEventListener("change",loadHist); });
+  $("#hList",v).addEventListener("click",e=>{ const b=e.target.closest("button[data-act]"); if(!b) return;
+    const f=(HIST||[]).find(x=>x.id===b.closest(".hrow").dataset.id); if(!f) return;
+    if(b.dataset.act==="view") viewFill(f); else if(b.dataset.act==="reuse") reuseFill(f); else if(b.dataset.act==="del") delFill(f,b); });
+}
+async function loadHist(){
+  histShell(); const my=++HIST_SEQ;
+  const from=$("#hFrom").value||null, to=$("#hTo").value||null;
+  const br=isBranch()?[Hub.branchCode()]:(histAll()?(($("#hBranch")||{}).value?[$("#hBranch").value]:null):null);
+  const tpl=($("#hTpl")||{}).value||null;
+  if(!isBranch()&&!histAll()){ HIST=[]; HIST_ERR="บัญชีนี้ดูประวัติได้เฉพาะของสาขาตัวเอง"; return paintHist(); }
+  $("#hSum").textContent="กำลังโหลด…";
+  try{ const res=await S.rpc("dl_history",{p_branches:br,p_from:from,p_to:to,p_tpl:tpl});
+    if(my!==HIST_SEQ) return;
+    if(!res||!res.ok) throw new Error((res&&res.error)||"โหลดประวัติไม่สำเร็จ");
+    HIST=(res.docs||[]).map(d=>Object.assign({},d.data,{id:d.id})); HIST_ERR=""; }
+  catch(e){ if(my!==HIST_SEQ) return; HIST=[]; HIST_ERR="โหลดประวัติไม่ได้ ("+(e.message||e)+")"; }
+  paintHist();
+}
+function paintHist(){
+  const L=$("#hList"); if(!L) return;
+  if(HIST_ERR){ $("#hSum").textContent=""; L.innerHTML=`<div class="empty">${esc(HIST_ERR)}</div>`; return; }
+  if(!HIST){ return; }
+  const list=C.searchFills(HIST.map(f=>Object.assign({},f,{tplName:(S.get("templates",f.tpl)||{}).name||f.tplName||""})),{q:$("#hQ").value});
+  const q=$("#hQ").value.trim();
+  $("#hSum").textContent=`${list.length} ใบ`+(q?` ที่ตรงกับ “${q}”`:"")+(HIST.length>=500?" · แสดง 500 ใบล่าสุด แคบช่วงวันที่เพื่อดูเพิ่ม":"");
+  if(!list.length){ L.innerHTML=`<div class="empty">${HIST.length?"ไม่พบใบที่ตรงกับคำค้น":"ยังไม่มีใบที่บันทึกไว้ในช่วงนี้<br>ฟอร์มที่เปิด “เก็บประวัติ” จะบันทึกที่นี่ตอนกดบันทึกและพิมพ์"}</div>`; return; }
+  const fillOk=can("fill");
+  L.innerHTML=`<div class="hlist">`+list.map(f=>{ const t=S.get("templates",f.tpl), d=new Date(f.at);
+    const when=isNaN(d)?"":HubMod.fmtDMY(HubMod.localDate(d))+" "+String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");
+    return `<div class="hrow" data-id="${esc(f.id)}"><div><div class="t">${esc(f.title||"(ไม่มีชื่อ)")}<small>${esc(f.tplName||"ฟอร์มที่ถูกลบ")} · v${esc(f.v)}</small></div>
+      <div class="m"><span><b>${esc(f.branch)}</b> ${esc(f.branchName||Branches.nameOf(f.branch)||"")}</span><span>${esc(when)}</span><span>โดย ${esc(f.by||"-")}</span></div></div>
+      <div class="a"><button type="button" class="btn sm ghost" data-act="view">ดู / พิมพ์ซ้ำ</button>${t&&fillOk?`<button type="button" class="btn sm ghost" data-act="reuse">ใช้ซ้ำ</button>`:""}<button type="button" class="btn sm danger" data-act="del">ลบ</button></div></div>`; }).join("")+`</div>`;
+}
+function renderHist(){ histShell(); if(HIST===null) loadHist(); else paintHist(); }
+
+/* ดูใบเดิม = วาดค่าลงฟอร์มฉบับที่ใช้ตอนกรอก (ไม่ใช่ฉบับล่าสุด) */
+function viewFill(f){
+  const t=S.get("templates",f.tpl), ver=t&&C.versionOf(t,f.v);
+  if(!ver||!(ver.pdfFileId||ver.xlsxFileId)) return toast("ไม่พบไฟล์ฟอร์มฉบับที่ใช้ตอนกรอก");
+  const fields=ver.fields||[];
+  const m=document.createElement("div"); m.className="mask";
+  const box=document.createElement("div"); box.className="modal hview"; box.style.maxWidth="760px";
+  box.innerHTML=`<div class="modal-head"><h3>${esc(f.title||t.name)} <span class="muted" style="font-weight:600">${esc(t.name)} v${esc(ver.v)}</span></h3><button class="modal-x" type="button" aria-label="ปิด">×</button></div>
+    <div class="modal-body">${ver.pdfFileId?`<div class="pv"><div class="pvmsg">กำลังวาดฟอร์ม…</div></div>`:`<div class="muted">ฟอร์ม Excel ไม่มีตัวอย่างบนจอ กดโหลดเพื่อเปิดไฟล์ที่กรอกค่าเดิมไว้</div>`}</div>
+    <div class="modal-foot actions"><button type="button" class="btn ghost" data-x>ปิด</button>
+      ${ver.xlsxFileId?`<button type="button" class="btn${ver.pdfFileId?" ghost":""}" id="hvXlsx">โหลด Excel</button>`:""}${ver.pdfFileId?`<button type="button" class="btn" id="hvPrint">พิมพ์ซ้ำ</button>`:""}</div>`;
+  m.appendChild(box); $("#modalHost").appendChild(m);
+  const close=()=>m.remove(); $(".modal-x",box).onclick=close; $("[data-x]",box).onclick=close; m.onclick=e=>{ if(e.target===m) close(); };
+  let filledP=null;
+  const filled=()=>filledP||(filledP=S.fetchFile(ver.pdfFileId).then(b=>R.fillPdf(b,fields,f.values||{})).catch(e=>{ filledP=null; throw e; }));
+  if(ver.pdfFileId) filled().then(b=>R.renderPage(b,0,Math.min(2.2,(Math.max(320,$(".pv",box).clientWidth)/595)*(window.devicePixelRatio||1))))
+    .then(cv=>{ const pv=$(".pv",box); if(pv){ pv.innerHTML=""; pv.appendChild(cv); } })
+    .catch(e=>{ const pv=$(".pv",box); if(pv) pv.innerHTML=`<div class="pvmsg">แสดงตัวอย่างไม่ได้: ${esc(e.message||e)}</div>`; });
+  const run=async(btn,job)=>{ const o=btn.textContent; btn.disabled=true; btn.textContent="กำลังเตรียมไฟล์…";
+    try{ await job(); close(); }catch(e){ toast(e.message||"ทำรายการไม่สำเร็จ"); btn.disabled=false; btn.textContent=o; } };
+  const pb=$("#hvPrint",box); if(pb) pb.onclick=()=>run(pb,async()=>R.printPdf(await filled(),fileName(t,"pdf",f.branch)));
+  const xb=$("#hvXlsx",box); if(xb) xb.onclick=()=>run(xb,async()=>R.download(await R.fillXlsx(await S.fetchFile(ver.xlsxFileId),fields,f.values||{}),fileName(t,"xlsx",f.branch)));
+}
+/* ใช้ซ้ำ = เปิดใบใหม่บนฉบับล่าสุด เติมเฉพาะช่องที่ key ตรงกัน */
+function reuseFill(f){
+  const t=S.get("templates",f.tpl), ver=t&&C.currentVersion(t); if(!ver) return toast("ฟอร์มนี้ไม่มีฉบับปัจจุบันแล้ว");
+  const r=C.reuseValues(f,t), old=C.versionOf(t,f.v);
+  const box=fillDialog(t,ver.pdfFileId?"pdf":"xlsx",{values:r.values,branch:isBranch()?"":f.branch});
+  if(box&&r.dropped.length){ const names=r.dropped.map(k=>{ const x=old&&(old.fields||[]).find(y=>y.key===k); return (x&&x.label)||k; });
+    $(".dlf-form",box).insertAdjacentHTML("afterbegin",`<div class="dropnote">ช่องที่ไม่มีในฉบับใหม่: ${esc(names.join(", "))}</div>`); }
+}
+async function delFill(f,btn){
+  if(!confirm("ลบใบนี้ออกจากประวัติ?\n"+(f.title||"")+" · "+(f.tplName||""))) return;
+  btn.disabled=true;
+  try{ await S.remove("fills",f.id); HIST=(HIST||[]).filter(x=>x.id!==f.id); paintHist(); toast("ลบแล้ว"); }
+  catch(e){ toast(e.message||"ลบไม่สำเร็จ"); btn.disabled=false; }
+}
 function renderLam(){ $("#viewLam").innerHTML=`<div class="empty soon">คำขอเอกสารเคลือบ จะแสดงที่นี่</div>`; }
 function renderAdmin(){ $("#viewAdmin").innerHTML=`<div class="empty soon">จัดการแบบฟอร์ม จะแสดงที่นี่</div>`; }
 
@@ -348,7 +462,7 @@ function paintTabs(){
   $("#tabAdmin").classList.toggle("hide",!can("manage"));
 }
 function renderAll(){ stat(); paintTabs(); renderDocs(); if(TAB==="hist") renderHist(); if(TAB==="lam") renderLam(); if(TAB==="admin") renderAdmin(); }
-function setTab(t){ TAB=t;
+function setTab(t){ if(t==="hist"&&TAB!=="hist") HIST=null; TAB=t;
   [["docs","#tabDocs","#viewDocs"],["hist","#tabHist","#viewHist"],["lam","#tabLam","#viewLam"],["admin","#tabAdmin","#viewAdmin"]].forEach(([k,tb,vw])=>{
     $(tb).setAttribute("aria-selected",k===t); $(vw).classList.toggle("hide",k!==t); });
   renderAll(); }
