@@ -550,7 +550,9 @@ const MEMBER_BY_CODE={'601183':'กาย','690201':'ฟาง','690202':'พี
 let owner=null, seeAll=false;
 const PERSON_ORDER=['พี่จอย','กาย','เบนซ์','ฟาง','พี่หนิง','ใบชา'];
 const personRank=n=>{ const i=PERSON_ORDER.findIndex(k=>n===k||String(n).startsWith(k+' ')); return i<0?99:i; };
-const teamVis=()=>(seeAll?team:team.filter(n=>n===owner)).slice().sort((a,b)=>personRank(a)-personRank(b));
+/* คนที่ล็อกอินแต่ยังไม่อยู่ในรายชื่อทีม (เช่น Support คนใหม่) ยังต้องเห็นแถวของตัวเอง ไม่งั้นช่องชื่อในฟอร์มว่าง */
+const roster=()=>owner&&!team.includes(owner)?team.concat(owner):team;
+const teamVis=()=>(seeAll?roster():roster().filter(n=>n===owner)).slice().sort((a,b)=>personRank(a)-personRank(b));
 /* สิทธิ์ตั้งได้ที่หน้า "สิทธิ์ปุ่มแต่ละระบบ" ของฮับ (ค่าตั้งต้นด้านล่างต้องตรงกับที่ฮับนิยามไว้) */
 const PLANNER_PERM_DEFAULTS={'view-all':['admin','coo','support'],'add-own':['admin','support'],'edit-all':['admin'],'manage-team':['admin']};
 let canEditAll=false, canAddOwn=false;
@@ -1072,7 +1074,8 @@ async function start(){
     const sess=(()=>{ try{ return JSON.parse(localStorage.getItem('fab_session')||'null'); }catch(e){ return null; } })();
     const role=String((sess&&sess.role)||sessionStorage.getItem('fab_role')||'').toLowerCase();
     const code=String((sess&&sess.code)||'');
-    owner=MEMBER_BY_CODE[code]||null;
+    /* ไม่อยู่ในรายชื่อตายตัว = ใช้ชื่อเล่น (หรือชื่อจริง) จากฮับเป็นชื่อเจ้าของแผน */
+    owner=MEMBER_BY_CODE[code]||String((sess&&(sess.nick||sess.name))||'').trim()||null;
     /* สิทธิ์จากหน้าสิทธิ์ของฮับ · พี่จอย (690153) เห็นทุกคนเสมอ */
     seeAll=HubMod.can('planner','view-all',PLANNER_PERM_DEFAULTS)||code==='690153';
     canAddOwn=HubMod.can('planner','add-own',PLANNER_PERM_DEFAULTS);
