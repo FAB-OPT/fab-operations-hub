@@ -254,6 +254,40 @@
     var part = list.filter(function (b) { var bn = k(b.name); return bn && (bn.indexOf(n) >= 0 || (bn.length >= 4 && n.indexOf(bn) >= 0)); });
     return part.length === 1 ? String(part[0].code) : '';
   }
+  /* ชื่อสาขาเขียนได้หลายแบบ (สาขาโลตัสศรีนครินทร์ · Lotus's ศรีนครินทร์ · แปซิฟิคปาร์ค/แปซิฟิกพาร์ค)
+     branchKey = รูปที่ใช้เทียบ: ตัดคำว่าสาขา/ชื่อแบรนด์ · ชื่อห้างภาษาอังกฤษเป็นไทย · ตัดวรรณยุกต์ การันต์ ช่องว่าง · ค ข → ก */
+  var CHAIN = [[/lotus'?s|tesco\s*lotus|เทสโก้\s*โลตัส|เทสโก้/g, 'โลตัส'], [/big\s*c/g, 'บิ๊กซี'], [/central/g, 'เซ็นทรัล'], [/robinson/g, 'โรบินสัน'],
+    [/the\s*mall/g, 'เดอะมอลล์'], [/ปาร์ค|park/g, 'พาร์ค']];
+  function branchKey(name) {
+    var t = String(name || '').toLowerCase();
+    CHAIN.forEach(function (c) { t = t.replace(c[0], c[1]); });
+    t = t.replace(/สาขา|ซานตาเฟ่|ซานต้าเฟ่|santa\s*fe|ห้าง/g, '').replace(/[\u0E47-\u0E4E]/g, '').replace(/[^a-z0-9\u0E00-\u0E7F]/g, '');
+    return t.replace(/[คข]/g, 'ก').replace(/มอลล/g, 'มอล');
+  }
+  function bigrams(t) { var m = {}; for (var i = 0; i < t.length - 1; i++) { var g = t.substr(i, 2); m[g] = (m[g] || 0) + 1; } return m; }
+  function dice(a, b) {
+    if (a.length < 2 || b.length < 2) return 0;
+    var A = bigrams(a), B = bigrams(b), n = 0, tot = a.length - 1 + b.length - 1;
+    for (var g in A) if (B[g]) n += Math.min(A[g], B[g]);
+    return 2 * n / tot;
+  }
+  /* → {code, name, score, how, auto, pick} หรือ null · learned = {branchKey: code} ที่ผู้ใช้เคยจับคู่
+     auto = มั่นใจพอให้ใส่รหัสตอนนำเข้า · pick = เลือกไว้ให้ในหน้าจับคู่ (ยังแก้ได้) */
+  function suggestBranch(name, list, learned) {
+    var k = branchKey(name); if (k.length < 3 || !list || !list.length) return null;
+    var byCode = {}; list.forEach(function (b) { byCode[String(b.code)] = b; });
+    var lc = learned && learned[k];
+    if (lc && byCode[lc]) return { code: String(lc), name: byCode[lc].name, score: 1, how: 'เคยจับคู่', auto: true, pick: true };
+    var sc = list.map(function (b) {
+      var bk = branchKey(b.name), v = bk === k ? 1 : (bk.length >= 4 && k.length >= 4 && (bk.indexOf(k) >= 0 || k.indexOf(bk) >= 0)) ? 0.9 : dice(k, bk);
+      return { b: b, v: v };
+    }).sort(function (x, y) { return y.v - x.v; });
+    var best = sc[0], gap = best.v - (sc[1] ? sc[1].v : 0);
+    if (best.v < 0.55) return null;
+    var sure = gap >= 0.1;
+    return { code: String(best.b.code), name: best.b.name, score: Math.round(best.v * 100) / 100, how: best.v === 1 ? 'ตรงทะเบียน' : 'ใกล้เคียง ' + Math.round(best.v * 100) + '%',
+      auto: sure && best.v >= 0.8, pick: sure && best.v >= 0.6 };
+  }
   /* เดือนจากชื่อชีต เช่น "Nov 26" → 2026-11 (ชีตชื่อเดือนอย่างเดียว = ไม่รู้ปี → ว่าง) */
   var MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
   function monthFromSheet(name) {
@@ -330,6 +364,7 @@
       if (c.length > 1) extra.cats = c.slice(1);
       if (v2 && topics.length) extra.topics = topics;
       if (byName) { extra.codeFrom = 'name'; st.byName++; } else if (!code) st.noCode++;
+      if (!fileCode && clean(a[C.br])) extra.brInFile = clean(a[C.br]);
       if (m.masked) extra.masked = true;
       var src = 'fb|' + dt.d + '|' + fileCode + '|' + hash(m.text.toLowerCase()), n = (seen[src] = (seen[src] || 0) + 1);
       if (n > 1) src += '#' + n;
@@ -639,6 +674,6 @@
     return aoa;
   }
 
-  var api = { sheetAoa: sheetAoa, rptKind: rptKind, parseVocReport: parseVocReport, textKey: textKey, vsKind: vsKind, parseVocSummary: parseVocSummary, OWNER_OF: OWNER_OF, FS_ZONE: FS_ZONE, DEFINED_SUBS: DEFINED_SUBS, suggestSub: suggestSub, parseRaw: parseRaw, parseFb: parseFb, parseCsatSummary: parseCsatSummary, monthFromName: monthFromName, monthFromSheet: monthFromSheet, matchBranchName: matchBranchName, FB_CATS: FB_CATS, flagsOf: flagsOf, FLAG_LABEL: FLAG_LABEL, CAT: CAT, isNoise: isNoise, maskPii: maskPii, hasPii: hasPii, parseDT: parseDT, MAINS: [M_Q, M_S, M_O] };
+  var api = { sheetAoa: sheetAoa, rptKind: rptKind, parseVocReport: parseVocReport, textKey: textKey, vsKind: vsKind, parseVocSummary: parseVocSummary, OWNER_OF: OWNER_OF, FS_ZONE: FS_ZONE, DEFINED_SUBS: DEFINED_SUBS, suggestSub: suggestSub, parseRaw: parseRaw, parseFb: parseFb, parseCsatSummary: parseCsatSummary, monthFromName: monthFromName, monthFromSheet: monthFromSheet, matchBranchName: matchBranchName, suggestBranch: suggestBranch, branchKey: branchKey, FB_CATS: FB_CATS, flagsOf: flagsOf, FLAG_LABEL: FLAG_LABEL, CAT: CAT, isNoise: isNoise, maskPii: maskPii, hasPii: hasPii, parseDT: parseDT, MAINS: [M_Q, M_S, M_O] };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else global.FBImport = api;
 })(typeof window !== 'undefined' ? window : globalThis);
