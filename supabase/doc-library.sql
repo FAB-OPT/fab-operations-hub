@@ -49,10 +49,13 @@ returns jsonb language sql stable as $$
     select jsonb_agg(jsonb_build_object('col', x.col, 'id', x.id, 'updatedAt', x.updated_at, 'data', x.data) order by x.at desc, x.id desc)
       from (select d.col, d.id, d.updated_at, d.data, coalesce(d.data ->> 'at', '') as at
               from public.hub_docs d
+             -- วันตามเวลาไทย (หน้าเว็บแสดงวันไทย) · ค่า at ผิดรูปแบบ = ไม่มีวัน ไม่ทำให้ทั้งคำค้นล้ม
+             cross join lateral (select case when (d.data ->> 'at') ~ '^\d{4}-\d{2}-\d{2}T[0-9:.]+(Z|[+-]\d{2}:?\d{2})?$'
+                                             then ((d.data ->> 'at')::timestamptz at time zone 'Asia/Bangkok')::date end as day) z
              where d.app = 'dl' and d.col = 'fills' and not d.deleted
                and (p_branches is null or (d.data ->> 'branch') = any (p_branches))
-               and (p_from is null or left(d.data ->> 'at', 10) >= to_char(p_from, 'YYYY-MM-DD'))
-               and (p_to   is null or left(d.data ->> 'at', 10) <= to_char(p_to,   'YYYY-MM-DD'))
+               and (p_from is null or z.day >= p_from)
+               and (p_to   is null or z.day <= p_to)
                and (p_tpl  is null or (d.data ->> 'tpl') = p_tpl)
              order by coalesce(d.data ->> 'at', '') desc, d.id desc
              limit 500) x), '[]'::jsonb));

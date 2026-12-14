@@ -344,6 +344,9 @@
       fr.readAsDataURL(file);
     }).then(function (dataUrl) {
       var ext = (/\.([A-Za-z0-9]{1,5})$/.exec(file.name || '') || [])[1] || '';
+      // บางเครื่อง (ไม่มี Office) เบราว์เซอร์ไม่รู้ชนิดไฟล์ .xlsx: กำหนดจากนามสกุลแทน
+      var MIME = { pdf: 'application/pdf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }[ext.toLowerCase()];
+      if (MIME) dataUrl = String(dataUrl).replace(/^data:[^,]*?;base64,/, 'data:' + MIME + ';base64,');
       var name = self.app + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + (ext ? '.' + ext.toLowerCase() : '');
       return self._post({ type: 'upload-mod-file', base64: dataUrl, filename: name });
     }).then(function (res) {

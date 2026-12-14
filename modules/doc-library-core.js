@@ -142,10 +142,34 @@
 
   function reuseValues(oldFill, tpl) {
     var ver = currentVersion(tpl), keys = {}, values = {}, dropped = [];
-    ((ver && ver.fields) || []).forEach(function (f) { if (!isComputed(f)) keys[f.key] = 1; });
+    ((ver && ver.fields) || []).forEach(function (f) { keys[f.key] = isComputed(f) ? 0 : (f.auto ? 2 : 1); });
     var old = (oldFill && oldFill.values) || {};
-    Object.keys(old).forEach(function (k) { if (keys[k]) values[k] = old[k]; else dropped.push(k); });
+    // auto (วันที่วันนี้ ผู้กรอก สาขา) ไม่ใช้ค่าเก่า ให้เติมใหม่ตอนเปิดฟอร์ม
+    Object.keys(old).forEach(function (k) { if (keys[k] === 1) values[k] = old[k]; else if (keys[k] !== 2) dropped.push(k); });
     return { values: values, dropped: dropped };
+  }
+
+  /* วันตามเวลาเครื่อง (ไทย) ของ ISO timestamp · ไม่ใช่วัน UTC */
+  function localDay(iso) {
+    var t = new Date(s(iso));
+    if (isNaN(t)) return s(iso).slice(0, 10);
+    return t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2);
+  }
+
+  /* ฉบับที่มีใบกรอกแล้ว: ห้ามลบ/เปลี่ยนรหัส/ชนิด/สูตรของช่องเดิม เพราะใบเก่าต้องพิมพ์ซ้ำได้หน้าตาเดิม
+     ชื่อช่อง ตำแหน่ง ขนาด และช่องใหม่ แก้ได้ · คืน array ข้อความ error */
+  function lockedFieldErrors(oldFields, newFields) {
+    var by = {}, errs = [];
+    (newFields || []).forEach(function (f) { by[f.key] = f; });
+    function same(a, b) { return JSON.stringify(a == null ? null : a) === JSON.stringify(b == null ? null : b); }
+    (oldFields || []).forEach(function (o) {
+      var n = by[o.key], name = '"' + (o.label || o.key) + '" (' + o.key + ')';
+      if (!n) { errs.push('ช่อง ' + name + ' ลบหรือเปลี่ยนรหัสไม่ได้ เพราะฉบับนี้มีใบที่กรอกแล้ว'); return; }
+      if (n.type !== o.type) { errs.push('ช่อง ' + name + ' เปลี่ยนชนิดไม่ได้ เพราะฉบับนี้มีใบที่กรอกแล้ว'); return; }
+      if (!same(n.of, o.of) || !same(n.gradeOf, o.gradeOf) || !same(n.grade, o.grade))
+        errs.push('ช่อง ' + name + ' เปลี่ยนสูตรรวม/เกรดไม่ได้ เพราะฉบับนี้มีใบที่กรอกแล้ว');
+    });
+    return errs;
   }
 
   function searchFills(fills, opt) {
@@ -154,7 +178,7 @@
     return (fills || []).filter(function (f) {
       if (opt.branch && s(f.branch) !== s(opt.branch)) return false;
       if (opt.tpl && s(f.tpl) !== s(opt.tpl)) return false;
-      var d = s(f.at).slice(0, 10);
+      var d = localDay(f.at);
       if (opt.from && d < opt.from) return false;
       if (opt.to && d > opt.to) return false;
       if (!q) return true;
@@ -193,7 +217,7 @@
     FIELD_TYPES: FIELD_TYPES, ID_RE: ID_RE, CELL_RE: CELL_RE, REQ_FLOW: REQ_FLOW,
     beDate: beDate, autoValue: autoValue, clampNumber: clampNumber, computeValues: computeValues, isComputed: isComputed,
     validateTemplate: validateTemplate, currentVersion: currentVersion, versionOf: versionOf,
-    buildFill: buildFill, reuseValues: reuseValues, searchFills: searchFills,
+    buildFill: buildFill, reuseValues: reuseValues, searchFills: searchFills, localDay: localDay, lockedFieldErrors: lockedFieldErrors,
     nextStatuses: nextStatuses, applyStatus: applyStatus, newId: newId
   };
 });

@@ -126,6 +126,7 @@
 .fe-props .grow-row{display:grid;grid-template-columns:62px 62px minmax(0,1fr) 34px;gap:6px;margin-bottom:6px}
 .fe-props .ofl{display:flex;flex-wrap:wrap;gap:6px}
 .fe-props .ofl label{display:flex;gap:6px;align-items:center;font-weight:600;margin:0;padding:6px 9px;border:1px solid var(--border);border-radius:8px}
+.fe-lock{margin:8px 10px 0;padding:8px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--border);font-size:12.5px;font-weight:600;color:var(--text2)}
 .fe-errs{flex-basis:100%;color:var(--red-ink);font-size:13px;font-weight:600}
 .fe-errs:empty{display:none}
 .fe-errs ul{margin:0;padding-left:18px}
@@ -236,9 +237,9 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.53.0/dist/umd/supabase.js"></script>
 <script src="hub-sync.js?v=20261214a"></script>
-<script src="hub-docstore.js?v=20261214b"></script>
-<script src="doc-library-core.js?v=20261214a"></script>
-<script src="doc-library-render.js?v=20261214a"></script>
+<script src="hub-docstore.js?v=20261215a"></script>
+<script src="doc-library-core.js?v=20261215a"></script>
+<script src="doc-library-render.js?v=20261215a"></script>
 <script>
 "use strict";
 const {Hub, Cfg, Branches} = HubMod;
@@ -733,11 +734,15 @@ async function feEdit(tplId,v){
   const t=S.get("templates",tplId), ver=t&&C.versionOf(t,v); if(!ver) return toast("ไม่พบฉบับนี้");
   const pdf=!!ver.pdfFileId, xl=!!ver.xlsxFileId;
   let F=clone(ver.fields||[]), SEL=F[0]||null, PAGE=0, PW=595, PH=842, SHEETS=[];
+  // ฉบับที่มีใบกรอกแล้ว ช่องเดิมห้ามลบ/เปลี่ยนรหัส ชนิด สูตร (ใบเก่าต้องพิมพ์ซ้ำได้หน้าตาเดิม)
+  // LOCK: null = กำลังเช็ค, true = มีใบกรอก, "err" = เช็คไม่ได้ (ล็อกไว้ก่อน), false = ยังไม่มีใบกรอก
+  const ORIG=new Set(F); let LOCK=null;
+  const locked=f=>LOCK!==false&&ORIG.has(f);
   const m=document.createElement("div"); m.className="mask fe";
   m.innerHTML=`<div class="modal"><div class="modal-head"><h3>วางช่องกรอก · ${esc(t.name)} <span class="muted" style="font-weight:600">v${esc(v)}</span></h3><button class="modal-x" type="button" data-x aria-label="ปิด">×</button></div>
     <div class="modal-body">${pdf?`<div class="fe-stage"><div class="fe-hint"><span class="wide">ลากบนฟอร์มเพื่อสร้างช่อง · ลากกล่องเพื่อย้าย · ลากมุมขวาล่างเพื่อปรับขนาด</span><span class="narrow">วางช่องบนคอมพิวเตอร์จะสะดวกกว่า · บนมือถือแก้ตำแหน่งเป็นตัวเลขได้ที่ช่อง ซ้าย บน กว้าง สูง</span><select id="fePage" class="hide" aria-label="หน้า"></select></div><div class="fe-page"><div class="pvmsg" style="padding:60px;text-align:center;color:var(--text3)">กำลังโหลดฟอร์ม…</div></div></div>`
       :`<div class="fe-stage"><div class="fe-hint">ฟอร์ม Excel: เพิ่มช่องแล้วผูกกับชีตและเซลล์ เช่น B12</div><button type="button" class="btn sm" data-addx>+ เพิ่มช่อง</button></div>`}
-      <div class="fe-side"><div class="fe-list"></div><div class="fe-props"></div></div></div>
+      <div class="fe-side"><div class="fe-lock"></div><div class="fe-list"></div><div class="fe-props"></div></div></div>
     <div class="modal-foot actions"><div class="fe-errs"></div><span class="grow muted" id="feCount"></span><button type="button" class="btn ghost" data-x>ยกเลิก</button><button type="button" class="btn" data-save>บันทึกช่อง</button></div></div>`;
   $("#modalHost").appendChild(m);
   const close=()=>{ m.remove(); window.__fe=null; };
@@ -777,8 +782,20 @@ async function feEdit(tplId,v){
       ${xl?`<div class="f2"><div class="fld"><label for="fpSheet">ชีต Excel</label><select id="fpSheet"><option value="">ไม่ผูก</option>${SHEETS.concat(f.sheet&&!SHEETS.includes(f.sheet)?[f.sheet]:[]).map(n=>`<option${f.sheet===n?" selected":""}>${esc(n)}</option>`).join("")}</select></div>
         <div class="fld"><label for="fpCell">เซลล์ <small>เช่น B12</small></label><input id="fpCell" value="${esc(f.cell||"")}" maxlength="10" style="text-transform:uppercase"></div></div>`:""}
       <button type="button" class="btn sm danger" data-del>ลบช่องนี้</button>`;
+    lockProps();
   }
   const paintAll=()=>{ paintBoxes(); paintList(); paintProps(); };
+  function paintLock(){
+    const el=$(".fe-lock",m);
+    el.textContent=LOCK===null?"กำลังเช็คว่าฉบับนี้มีใบที่กรอกแล้วไหม…"
+      :LOCK==="err"?"เช็คใบที่กรอกแล้วไม่ได้ ช่องเดิมจึงแก้ได้แค่ชื่อ ตำแหน่ง ขนาด ไว้ก่อน"
+      :"ฉบับนี้มีใบที่กรอกแล้ว ช่องเดิมแก้ได้แค่ชื่อ ตำแหน่ง ขนาด · ถ้าต้องลบหรือเปลี่ยนช่อง ให้สร้างฉบับใหม่";
+    el.classList.toggle("hide",LOCK===false);
+  }
+  function lockProps(){
+    if(!SEL||!locked(SEL)) return;
+    props.querySelectorAll("#fpKey,#fpType,[data-of],#fpGradeOf,[data-g],[data-gdel],[data-gadd],[data-del]").forEach(x=>{ x.disabled=true; });
+  }
   props.addEventListener("input",e=>{
     const f=SEL; if(!f) return; const id=e.target.id, val=e.target.value;
     if(id==="fpKey") f.key=val.trim();
@@ -854,14 +871,20 @@ async function feEdit(tplId,v){
   $("[data-save]",m).onclick=async()=>{
     const fresh=S.get("templates",tplId)||t, fields=clean();
     const test=Object.assign(noId(fresh),{versions:(fresh.versions||[]).map(x=>Number(x.v)===Number(v)?Object.assign({},x,{fields}):x),current:v});
-    const errs=C.validateTemplate(test);
+    let errs=C.validateTemplate(test);
+    if(LOCK!==false) errs=errs.concat(C.lockedFieldErrors((C.versionOf(fresh,v)||ver).fields||[],fields));
     $(".fe-errs",m).innerHTML=errs.length?`<b>ยังบันทึกไม่ได้</b><ul>${errs.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:"";
     if(errs.length) return;
     const b=$("[data-save]",m); b.disabled=true; b.textContent="กำลังบันทึก…";
     try{ await S.update("templates",tplId,{versions:test.versions}); close(); toast(`บันทึก ${fields.length} ช่องแล้ว`); }
     catch(e){ toast(e.message||"บันทึกไม่สำเร็จ"); b.disabled=false; b.textContent="บันทึกช่อง"; }
   };
-  paintList(); paintProps();
+  paintList(); paintProps(); paintLock();
+  S.rpc("dl_history",{p_branches:null,p_from:null,p_to:null,p_tpl:tplId}).then(res=>{
+    if(!res||!res.ok) throw new Error("history");
+    const docs=res.docs||[];
+    LOCK=docs.length>=500||docs.some(d=>Number((d.data||{}).v)===Number(v));   // ครบ 500 = อาจมีเก่ากว่านั้น ล็อกไว้ก่อน
+  }).catch(()=>{ LOCK="err"; }).then(()=>{ if(!m.isConnected) return; paintLock(); paintProps(); });
   if(pdf) drawPage();
 }
 

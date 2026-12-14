@@ -15,7 +15,7 @@
    บัมพ์ทุกครั้งที่แก้ไฟล์นี้ · ถ้าหน้าเว็บเห็นเลขเก่ากว่าที่คาด จะเตือนให้ deploy ใหม่ */
 // บัมพ์เลขนี้ทุกครั้งที่แก้ไฟล์นี้ แล้วเช็คหลัง deploy ด้วย ?action=counts
 // (ถ้า counts คืนรายชื่อใบรับรองแทนตัวเลข = ยังเป็นตัวเก่าอยู่ ยังไม่ได้ deploy)
-var BACKEND_VERSION = '2026-12-14a';
+var BACKEND_VERSION = '2026-12-15a';
 
 var CACHE_SEC = 300;
 // 'round' = รุ่นที่ ณ ตอนส่งรายชื่อ (snapshot) — กันตารางอบรมเปลี่ยนแล้วรายชื่อเก่าย้ายรุ่นตาม
@@ -1481,6 +1481,7 @@ function uploadModFile(app, base64, filename) {
 }
 function getModFile(app, id) {
   try {
+    if (app !== 'dl') return { ok: false, error: 'unknown app' };   // ไฟล์ฟอร์มของคลังเอกสารเท่านั้น
     var a = _modApp(app);
     if (!a) return { ok: false, error: 'unknown app' };
     if (!/^[A-Za-z0-9_\-]{10,120}$/.test(String(id || ''))) return { ok: false, error: 'invalid id' };
