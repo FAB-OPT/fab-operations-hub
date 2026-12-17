@@ -2757,10 +2757,17 @@ function htmlToPng(html,name,widthPx,a4){
       const fonts=(d.fonts&&d.fonts.ready)?d.fonts.ready:Promise.resolve();
       Promise.race([fonts,new Promise(r=>setTimeout(r,3000))]).then(()=>{
         let W=d.documentElement.scrollWidth, H=d.documentElement.scrollHeight;
-        /* A4: หน้าเต็มแถว (เช่น 35 แถว) ยังสั้นกว่ากระดาษ → ยืดความสูงแถวให้ตารางเต็มหน้า · หน้าสุดท้ายแถวน้อยยืดได้ไม่เกินแถวละ 22px */
-        if(a4&&H<W*Math.SQRT2){ const n=d.querySelectorAll("tr").length;
-          if(n){ const add=Math.min(22,(W*Math.SQRT2-H-24)/n); if(add>1){ const st=d.createElement("style"); st.textContent="td,th{padding-top:"+(4+add/2).toFixed(1)+"px!important;padding-bottom:"+(4+add/2).toFixed(1)+"px!important}"; d.head.appendChild(st);
-            W=d.documentElement.scrollWidth; H=d.documentElement.scrollHeight; } } }
+        /* A4: ขยายตัวหนังสือให้ใหญ่ที่สุดที่ยังพอดีกระดาษ (กว้างไม่เกินหน้า · สูงไม่เกิน A4) แล้วยืดแถวที่เหลือให้ตารางเต็มหน้า
+           คอลัมน์คิดตามเนื้อหา (ไม่ล็อกสัดส่วน) · ชื่อสาขากับตำแหน่งตัดบรรทัดได้ จะได้ไม่บีบตัวหนังสือทั้งตาราง
+           หน้าสุดท้ายแถวน้อย: ไม่ขยายเกิน 22px และยืดแถวได้ไม่เกินแถวละ 22px */
+        if(a4){ const A=()=>W*Math.SQRT2, st=d.createElement("style"); d.head.appendChild(st);
+          const css=(fs,pad)=>"table{table-layout:auto!important}col{width:auto!important}td,th{font-size:"+fs+"px!important;line-height:1.3!important"+(pad?";padding-top:"+pad+"px!important;padding-bottom:"+pad+"px!important":"")+"}td:nth-child(5),td:nth-child(8){white-space:normal!important}h1{font-size:"+Math.max(20,fs*1.4).toFixed(1)+"px!important}";
+          const fits=fs=>{ st.textContent=css(fs); return d.documentElement.scrollWidth<=W+1&&d.documentElement.scrollHeight<=A(); };
+          let best=0; for(let fs=12.5;fs<=22;fs+=0.5){ if(fits(fs)) best=fs; else break; }
+          st.textContent=css(best||12.5); H=d.documentElement.scrollHeight;
+          const n=d.querySelectorAll("tr").length;
+          if(n&&H<A()){ const add=Math.min(22,(A()-H-24)/n); if(add>1){ st.textContent=css(best||12.5,(4+add/2).toFixed(1)); H=d.documentElement.scrollHeight; } }
+          W=d.documentElement.scrollWidth; }
         fr.style.height=H+"px";
         const scale=Math.max(1,Math.min(2,Math.sqrt(16e6/(W*H))));
         return w.html2canvas(d.documentElement,{scale,backgroundColor:"#ffffff",width:W,height:H,windowWidth:W,windowHeight:H,logging:false});
