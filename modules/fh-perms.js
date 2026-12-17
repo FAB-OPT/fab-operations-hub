@@ -295,7 +295,7 @@ function renderFhPermsEditor() {
       FH_USERS.forEach(function(u){
         var code = String(u.code || '');
         var mode = p.deny.indexOf(code) >= 0 ? 'deny' : (p.allow.indexOf(code) >= 0 ? 'allow' : 'default');
-        var byRole = p.roles.indexOf(u.role) >= 0;
+        var byRole = p.roles.indexOf(u.role === 'board' ? 'vp' : u.role) >= 0;
         html += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;background:#fff;border:1px solid var(--border);border-radius:7px;">' +
           '<span style="font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(_fhUserLabel(u)) + '</span>' +
           '<span style="display:flex;gap:3px;flex-shrink:0;">' +

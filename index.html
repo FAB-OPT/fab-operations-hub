@@ -2979,6 +2979,7 @@ catch (e) { console.warn('Hub Firebase init failed', e); }
             <label class="adm-label">ตำแหน่ง <span style="color:var(--red);">*</span></label>
             <select class="adm-input" id="userEditRole">
               <option value="admin">Admin (ผู้ดูแลระบบ)</option>
+              <option value="board">Board (บอร์ดบริหาร)</option>
               <option value="vp">VP (รองประธาน)</option>
               <option value="coo">COO (ประธานปฎิบัติการ)</option>
               <option value="bzm" selected>BZM (ผู้จัดการเขต)</option>
@@ -3273,7 +3274,7 @@ catch (e) { console.warn('Hub Firebase init failed', e); }
           <option value="branch">สาขา</option>
           <option value="bzm">BZM</option>
           <option value="admin">Admin</option>
-          <option value="vp">VP</option>
+          <option value="vp">VP / บอร์ดบริหาร</option>
           <option value="coo">COO</option>
           <option value="support">Support Team</option>
         </select>
@@ -4671,13 +4672,16 @@ function saveFabSession(role, pin, branchCode, branchName) {
   } else {
     // Team Management: lookup จาก USERS database
     var user = findUserByCode(pin);
-    var roleTitle = { admin:'Admin', coo:'COO', vp:'VP', bzm:'BZM', support:'Support' };
+    var roleTitle = { admin:'Admin', board:'บอร์ดบริหาร', coo:'COO', vp:'VP', bzm:'BZM', support:'Support' };
     if (user) {
       session = {
         code: user.code,
         name: user.name,
         nick: user.nick || '',
-        role: user.role,                          // 'admin' | 'vp' | 'coo' | 'bzm' | 'support'
+        /* บอร์ดบริหาร (board) ได้สิทธิ์เหมือน VP ทุกระบบ — ส่งต่อเป็น vp ระบบปลายทาง (เช็คลิสต์ · Training Record · โมดูลฮับ) จึงรู้จักทันที
+           ตำแหน่งจริงอยู่ที่ position · ป้ายชื่ออยู่ที่ title */
+        role: user.role === 'board' ? 'vp' : user.role,   // 'admin' | 'vp' | 'coo' | 'bzm' | 'support'
+        position: user.role,
         title: roleTitle[user.role] || user.role || '',
         brand: user.brand || null,                // แบรนด์หลัก (ของเดิม — ระบบปลายทางยังใช้อยู่)
         brands: userBrands(user),                 // ทุกแบรนด์ที่ดูแล
@@ -6510,6 +6514,7 @@ function filterSysUsers() { _sysFilter('settingsUserList', 'sysUserSearch'); }
 /* ── Users (Team Management) — แทนที่ role-based เดิมด้วย per-user ───────── */
 var ROLE_LABELS = {
   admin:     { label: 'Admin',     color: '#a855f7' },
+  board:     { label: 'บอร์ดบริหาร', color: '#1e3a8a' },
   vp:        { label: 'VP',        color: '#3b82f6' },
   coo:       { label: 'COO',       color: '#06b6d4' },
   bzm:       { label: 'BZM',       color: '#f59e0b' },
@@ -6589,7 +6594,7 @@ function toggleAllBrands(on) {
 /* ผู้ใช้จัดกลุ่มแบบเดียวกับสาขา — Admin อยู่กลุ่มบนสุด (เห็นเสมอ ติ๊กไม่ได้)
    คนที่ดูแลหลายแบรนด์อยู่กลุ่ม "ข้ามแบรนด์" จะได้ไม่ซ้ำสองกลุ่ม */
 function _sysUserGroups() {
-  var ROLE_ORDER = { admin: 0, vp: 1, coo: 2, bzm: 3, support: 4 };
+  var ROLE_ORDER = { admin: 0, board: 0.5, vp: 1, coo: 2, bzm: 3, support: 4 };
   var byNick = function(a, b){
     var ra = ROLE_ORDER[a.role] != null ? ROLE_ORDER[a.role] : 99;
     var rb = ROLE_ORDER[b.role] != null ? ROLE_ORDER[b.role] : 99;
@@ -6657,7 +6662,7 @@ function toggleAllUsers(checked) {
 var _editingUserCode = null;  // null = adding new
 
 function _sortedUsers() {
-  var ROLE_ORDER = { admin: 0, vp: 1, coo: 2, bzm: 3, support: 4 };
+  var ROLE_ORDER = { admin: 0, board: 0.5, vp: 1, coo: 2, bzm: 3, support: 4 };
   return USERS.slice().sort(function(a, b){
     if ((a.role === 'admin') !== (b.role === 'admin')) return a.role === 'admin' ? -1 : 1;
     if (a.brand !== b.brand) return (a.brand || '') < (b.brand || '') ? -1 : 1;
@@ -8295,7 +8300,7 @@ function _pxOpts() {
    ซ้ายเลือกคน ขวาเปิด/ปิดสิทธิ์ของคนนั้น · ไม่ต้องรู้เรื่อง "ให้เห็น/ห้ามเห็น"
    สวิตช์ที่ต่างจากค่าตามตำแหน่ง = บันทึกเป็น allow (ให้พิเศษ) หรือ deny (ปิดพิเศษ) ให้เอง · สลับกลับ = ลบการยกเว้น */
 var _ppWork = {}, _ppSel = null, _ppFocus = null;
-function _ppRoleHas(act, role) { var p = PERMS_ALL[_permSys][act.id] || {}; return (p.roles || []).indexOf(role) >= 0; }
+function _ppRoleHas(act, role) { if (role === 'board') role = 'vp'; /* board signs in as vp everywhere */ var p = PERMS_ALL[_permSys][act.id] || {}; return (p.roles || []).indexOf(role) >= 0; }
 function _ppEff(u, act) {
   var ov = (_ppWork[String(u.code)] || {})[act.id];
   if (ov === 'deny') return false;
@@ -8419,7 +8424,7 @@ function openPermExcept(actId) {
   m.classList.add('show');
   _pxRender();
 }
-function _pxRoleLabel(r) { var x = PERM_ROLES.filter(function(y){ return y.v === r; })[0]; return x ? x.label : (r || '—'); }
+function _pxRoleLabel(r) { if (r === 'board') return 'บอร์ดบริหาร (สิทธิ์เท่า VP)'; var x = PERM_ROLES.filter(function(y){ return y.v === r; })[0]; return x ? x.label : (r || '—'); }
 function _pxRender() {
   var p = PERMS_ALL[_permSys][_pxAct], isLevel = _permMode(_permSys) === 'level', OPTS = _pxOpts();
   var legend = isLevel
@@ -8576,10 +8581,10 @@ function _viewAsList(kind) {
                tag: BRANCH_BZM_MAP[code] || 'สาขา', isBranch: true };
     });
   }
-  var roleTitle = { admin:'Admin', coo:'COO', vp:'VP', bzm:'BZM', support:'Support' };
+  var roleTitle = { admin:'Admin', board:'บอร์ดบริหาร', coo:'COO', vp:'VP', bzm:'BZM', support:'Support' };
   /* เรียงตามลำดับตำแหน่งจริง ไม่ใช่ตามตัวอักษรของคีย์ (ของเดิม bzm ขึ้นก่อน coo/vp)
      ตำแหน่งเดียวกันเรียงชื่อเล่นตามพจนานุกรมไทย */
-  var order = { admin:0, coo:1, vp:2, bzm:3, support:4 };
+  var order = { admin:0, board:0.5, coo:1, vp:2, bzm:3, support:4 };
   return (USERS || []).slice().sort(function(a, b){
     var ra = order[a.role] == null ? 9 : order[a.role], rb = order[b.role] == null ? 9 : order[b.role];
     if (ra !== rb) return ra - rb;
