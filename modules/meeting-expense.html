@@ -1074,7 +1074,8 @@ function aiVerdict(x,ac){
   else if(Math.abs(sum-claimed)<=1){ short="✓ ใบเสร็จ "+baht(sum)+" ตรง"; title="ใบเสร็จรวม "+baht(sum)+" บาท ตรงกับยอดขอเบิก"; }
   else if(sum<claimed){ tone="warn"; short="⚠ ใบเสร็จ "+baht(sum)+" · ขาด "+baht(claimed-sum); title="ใบเสร็จรวม "+baht(sum)+" บาท น้อยกว่ายอดขอเบิก "+baht(claimed)+" บาท (ขาด "+baht(claimed-sum)+")"; }
   else { short="✓ ใบเสร็จ "+baht(sum); title="ใบเสร็จรวม "+baht(sum)+" บาท มากกว่ายอดขอเบิก "+baht(claimed)+" บาท (เบิกไม่เกินใบเสร็จ)"; }
-  if(tone==="ok"&&flags.length){ tone="warn"; short=short.replace("✓","⚠")+" · มีข้อสังเกต"; }
+  /* ยอดถึงเกณฑ์ = ผ่าน · ข้อสังเกต (วันที่นอกเดือน · อ่านไม่ชัด · รูปที่ไม่ใช่ใบเสร็จ) แสดงเป็นหมายเหตุ ไม่เปลี่ยนผล */
+  if(tone==="ok"&&flags.length) short+=" ⓘ";
   return {tone,short,title,lines,flags:flags.concat(notes),sum};
 }
 /* ผลย่อในหน้ารายการ (ช่องจำนวนเงิน) · ไม่มีรูป / ยังไม่ตรวจ = ไม่แสดง */
@@ -1886,6 +1887,48 @@ function adminEditAmount(x,after){
     if(after) after();
   },"บันทึกยอดใหม่");
 }
+/* ผู้ดูแลแก้รูปใบเสร็จได้ทุกสถานะ (สาขาแนบผิดใบ · รูปไม่ชัด) โดยต้องระบุเหตุผล · เก็บประวัติทุกครั้ง
+   รูปเปลี่ยนแล้วผล AI เดิมกลายเป็น "รูปเปลี่ยน ตรวจใหม่" เอง เพราะเทียบรหัสรูปอยู่แล้ว */
+const photoEditsOf=x=>Array.isArray(x.photoEdits)?x.photoEdits:[];
+function adminEditPhotos(x,after){
+  if(!can("edit-amount")) return toast("ไม่มีสิทธิ์แก้ไขรูป");
+  const photos=(x.photos||[]).slice(); let busy=0;
+  const f=document.createElement("div");
+  f.innerHTML=`<div class="muted" style="margin-bottom:10px">เลขที่ ${esc(x.docNo||x.id)} · ${esc(Branches.label(x.branchCode,x.branchName))} · ${baht(x.amount)} บาท</div>
+    <div class="field"><label>รูปใบเสร็จ <span class="muted" style="font-weight:500">1–${MAX_PHOTOS} รูป · กด × เพื่อเอาออก</span></label><input id="pp" type="file" accept="image/*" multiple style="display:none"><div class="slots" id="ps"></div></div>
+    <div class="field"><label>เหตุผลที่แก้รูป <span style="color:var(--gold)">*</span></label><textarea id="pr" placeholder="เช่น สาขาแนบรูปผิดใบ · รูปเดิมไม่ชัด"></textarea></div>
+    <div class="muted" style="font-size:13px">ระบบบันทึกประวัติ (จำนวนรูปเดิม · ใหม่ · เหตุผล · ชื่อผู้แก้ · เวลา)</div>`;
+  const strip=$("#ps",f);
+  const draw=()=>{ strip.innerHTML="";
+    for(let i=0;i<MAX_PHOTOS;i++){ const w=document.createElement("div"); w.className="slot";
+      if(i<photos.length){ const u=photos[i], im=new Image(); im.src=u; im.alt="รูปที่ "+(i+1); im.onclick=()=>zoom(u);
+        const b=Object.assign(document.createElement("button"),{type:"button",className:"modal-x",textContent:"×",title:"เอารูปนี้ออก"});
+        b.onclick=()=>{photos.splice(i,1);draw();}; w.append(im,b); }
+      else if(i<photos.length+busy) w.textContent="กำลังอัปโหลด…";
+      else if(i===photos.length+busy){ w.className="slot add"; w.innerHTML="<div><i>+</i>เพิ่มรูป</div>"; w.onclick=()=>$("#pp",f).click(); }
+      else w.textContent="รูปที่ "+(i+1);
+      strip.appendChild(w); } };
+  draw();
+  $("#pp",f).onchange=async e=>{ const files=Array.from(e.target.files||[]); e.target.value="";
+    const room=MAX_PHOTOS-photos.length-busy; if(files.length>room) toast("แนบได้สูงสุด "+MAX_PHOTOS+" รูป");
+    for(const file of files.slice(0,Math.max(0,room))){ busy++; draw();
+      try{ const d=await HubMod.compressImage(file,1100,170000); photos.push(await S.uploadPhoto(d)); }
+      catch(err){ toast(err.message||"แนบรูปไม่สำเร็จ"); } finally{ busy--; draw(); } } };
+  modal("แก้ไขรูปใบเสร็จ",f,async()=>{
+    const reason=$("#pr",f).value.trim();
+    if(busy) throw new Error("รอรูปอัปโหลดให้เสร็จก่อน");
+    if(!photos.length) throw new Error("ต้องมีรูปอย่างน้อย 1 รูป");
+    if(reason.length<3) throw new Error("กรุณาระบุเหตุผลที่แก้รูป");
+    await S.refresh().catch(()=>{});
+    const cur=S.get("claims",x.id); if(!cur) throw new Error("ไม่พบเอกสารนี้แล้ว");
+    const before=cur.photos||[];
+    if(before.join("|")===photos.join("|")) throw new Error("รูปยังเหมือนเดิม");
+    const rec={from:before.length,to:photos.length,reason,by:Hub.fullName(),at:nowISO()};
+    await S.update("claims",x.id,{photos:photos.slice(0,MAX_PHOTOS),photoEdits:photoEditsOf(cur).concat([rec]),photoEditedAt:rec.at,photoEditedBy:rec.by},cur.status==null?null:{status:cur.status});
+    toast("บันทึกรูปใหม่แล้ว");
+    if(after) after();
+  },"บันทึกรูป");
+}
 function removeClaim(x){
   const f=document.createElement("div");
   f.innerHTML=`<div style="font-size:15px">ยืนยันลบเอกสาร <b class="docno">${esc(x.docNo||x.id)}</b> ?</div>
@@ -1922,6 +1965,7 @@ function detail(x){
         <div><span>วงเงินสาขา · รอบ ${esc(roundLabel(rid))}</span><b>${lim?baht(used(rid,x.branchCode))+" / "+baht(lim)+" บาท":"ยังไม่ได้ตั้ง"}</b></div>
         <div><span>สถานะ</span><b>${pill(st)}</b></div>
         ${rej&&x.reason?`<div><span>เหตุผลที่ไม่อนุมัติ</span><b style="color:#b42318">${esc(x.reason)}</b></div>`:""}
+        ${photoEditsOf(x).length?`<div><span>ประวัติแก้รูป</span><b style="font-weight:600">${photoEditsOf(x).map(e=>esc(stamp(e.at))+" · "+esc(e.by||"-")+": "+e.from+" → "+e.to+" รูป ("+esc(e.reason||"-")+")").join("<br>")}</b></div>`:""}
         ${editsOf(x).length?`<div><span>ประวัติแก้ยอดเบิก</span><b style="font-weight:600">${editsOf(x).map(e=>esc(stamp(e.at))+" · "+esc(e.by||"-")+": "+baht(e.from)+" → "+baht(e.to)+" บาท ("+esc(e.reason||"-")+")").join("<br>")}</b></div>`:""}
       </div>
       <div class="dact" id="adAct"></div><div id="adAi"></div></div>
@@ -1948,6 +1992,7 @@ function detail(x){
   }
   if(aiCan()&&photos.length) aiBoxRender($("#adAi",d),x);
   if(can("edit-amount")){ const eb=Object.assign(document.createElement("button"),{className:"ab ghost",textContent:"✏️ แก้ไขยอดเบิก"}); eb.style.margin="0"; eb.onclick=()=>adminEditAmount(x,()=>{ if(box) box.remove(); }); act.appendChild(eb); }
+  if(can("edit-amount")){ const pb=Object.assign(document.createElement("button"),{className:"ab ghost",textContent:"🖼 แก้ไขรูป"}); pb.style.margin="0"; pb.onclick=()=>adminEditPhotos(x,()=>{ if(box) box.remove(); }); act.appendChild(pb); }
   box=modal("รายละเอียดเอกสาร",d,null);
   const mb=box.querySelector(".modal"); if(mb) mb.style.maxWidth="980px";
 }
@@ -2013,6 +2058,7 @@ function openRowMenu(btn){
     else{ items.push(["อนุมัติ","ทำเบิก","ok"]); }
   }
   if(can("edit-amount")) items.push(["_amt","แก้ไขยอดเบิก",""]);
+  if(can("edit-amount")) items.push(["_pic","แก้ไขรูป",""]);
   if(can("delete-claims")) items.push(["_del","ลบเอกสาร","no"]);
   if(!items.length) return;
   const m=document.createElement("div"); m.className="rmenu";
@@ -2020,7 +2066,7 @@ function openRowMenu(btn){
   document.body.appendChild(m);
   const r=btn.getBoundingClientRect();
   m.style.top=(r.bottom+6)+"px"; m.style.left=Math.max(8,r.right-m.offsetWidth)+"px";
-  m.onclick=e=>{ const b=e.target.closest("button"); if(!b) return; closeRowMenu(); if(b.dataset.k==="_del") removeClaim(x); else if(b.dataset.k==="_amt") adminEditAmount(x); else rowAct(id,b.dataset.k,b); };
+  m.onclick=e=>{ const b=e.target.closest("button"); if(!b) return; closeRowMenu(); if(b.dataset.k==="_del") removeClaim(x); else if(b.dataset.k==="_amt") adminEditAmount(x); else if(b.dataset.k==="_pic") adminEditPhotos(x); else rowAct(id,b.dataset.k,b); };
   setTimeout(()=>document.addEventListener("click",closeRowMenu,{once:true}),0);
 }
 const brandChips=()=>[["","ทุกแบรนด์"]].concat(Branches.brands().map(k=>[k,Branches.brandName(k)]))
