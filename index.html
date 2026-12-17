@@ -1627,6 +1627,15 @@ body.hub-clean .adm-group:first-child { margin-top: 2px; }
   display: flex; align-items: center; justify-content: center;
 }
 .adm-modal-close:hover { background: rgba(239,68,68,0.1); color: var(--red); }
+/* ปุ่มย้อนกลับไปเมนูเครื่องมือแอดมิน (ใส่ให้เฉพาะหน้าที่เปิดจากเมนูนั้น) */
+.adm-modal-back {
+  flex: none; margin-right: 10px; height: 32px; padding: 0 12px 0 8px;
+  border-radius: 10px; border: none; background: var(--bg3); color: var(--text2);
+  font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+}
+.adm-modal-back:hover { background: var(--border); color: var(--text); }
+.adm-modal-back + .adm-modal-title { margin-right: auto; }
 .adm-modal-body { padding: 20px 24px; }
 .adm-section { margin-bottom: 24px; }
 .adm-section:last-child { margin-bottom: 0; }
@@ -8549,6 +8558,32 @@ function _renderAdminBranchCards() {
   if (host) host.innerHTML = _adminBranchCardsHtml();
 }
 
+/* ปุ่มย้อนกลับ: หน้าที่เปิดจากการ์ดในเครื่องมือแอดมิน (การ์ดปิดเมนูนี้ไปก่อนเปิด)
+   กดแล้วปิดหน้านั้นด้วยปุ่มปิดของมันเอง แล้วเปิดเมนูเครื่องมือแอดมินกลับมา */
+function _admAddBack() {
+  document.querySelectorAll('.adm-modal.show').forEach(function (m) {
+    if (m.id === 'adminToolsModal') return;
+    var h = m.querySelector('.adm-modal-header');
+    if (!h || h.querySelector('.adm-modal-back')) return;
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'adm-modal-back';
+    b.setAttribute('aria-label', 'ย้อนกลับไปเครื่องมือแอดมิน');
+    b.textContent = '‹ ย้อนกลับ';
+    b.onclick = function () {
+      var c = h.querySelector('.adm-modal-close');
+      if (c) c.click(); else m.classList.remove('show');
+      m.classList.remove('show');
+      openAdminToolsModal();
+    };
+    h.insertBefore(b, h.firstChild);
+  });
+}
+document.addEventListener('click', function (e) {
+  if (!e.target || !e.target.closest || !e.target.closest('#adminToolsModal .admin-tool-card')) return;
+  setTimeout(_admAddBack, 0);
+  setTimeout(_admAddBack, 300);   /* บางหน้าเปิดหลังโหลดข้อมูล */
+});
 function openAdminToolsModal() {
   _renderAdminBranchCards();
   document.getElementById('adminToolsModal').classList.add('show');
