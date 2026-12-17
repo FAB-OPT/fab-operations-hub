@@ -1082,7 +1082,7 @@ const aiLine=x=>{ if(!aiCan()||!(x.photos||[]).length) return ""; const v=aiVerd
   return `<small class="aiq ${v.tone}" data-aiq="${esc(x.id)}" title="${esc([v.title].concat(v.flags).join("\n"))}">${esc(v.short)}</small>`; };
 /* กลุ่มผล: ok · warn · unk · none (ยังไม่ตรวจ/รูปเปลี่ยน) · "" = ไม่เกี่ยว (ไม่มีรูป/ส่งกลับ) */
 const aiKind=x=>{ if(isRejected(x)||!(x.photos||[]).length) return ""; const v=aiVerdict(x); return !v||v.stale?"none":v.tone; };
-/* AI ตรวจทั้งรอบ: ไล่ตรวจใบที่ยังไม่มีผล ครั้งละ 3 ใบพร้อมกัน
+/* AI ตรวจทั้งรอบ: ไล่ตรวจใบที่ยังไม่มีผล ครั้งละ 2 ใบพร้อมกัน
    สถานะเก็บไว้นอกหน้าจอ เพราะทุกใบที่บันทึกผลจะทำให้หน้ารายการวาดใหม่
    ติดปัญหาตั้งค่า (ไม่มี key · หลังบ้านเก่า · ครบโควตาวัน) = หยุดทั้งชุด ไม่ยิงต่อให้เสียเปล่า */
 const AIB={running:false,done:0,total:0,okN:0,fail:[],stop:false,fatal:"",paint:null};
@@ -1096,7 +1096,7 @@ async function aiBulk(list){
     try{ await aiRun(S.get("claims",x.id)||x); AIB.okN++; }
     catch(e){ if(e.fatal){ AIB.fatal=e.message; AIB.stop=true; } else AIB.fail.push((x.docNo||x.id)+" · "+(e.message||"ไม่สำเร็จ")); }
     AIB.done++; if(AIB.paint) AIB.paint(); } };
-  await Promise.all([worker(),worker(),worker()]);
+  await Promise.all([worker(),worker()]);
   AIB.running=false;
   if(AIB.fatal){ const f=document.createElement("div"); f.innerHTML=`<div class="lead"><span>${esc(AIB.fatal)}</span></div>`; modal("AI ตรวจไม่ได้",f,null); }
   else if(AIB.fail.length){ const f=document.createElement("div"); f.innerHTML=AIB.fail.map(e=>`<div class="lead"><span>${esc(e)}</span></div>`).join(""); modal(`AI ตรวจแล้ว ${AIB.okN} ใบ · ไม่สำเร็จ ${AIB.fail.length} ใบ`,f,null); }
@@ -1108,7 +1108,16 @@ async function aiRun(x){
   const ids=aiIdsOf(x);
   if(!ids.length||ids.some(i=>!i)) throw new Error("รูปของใบนี้ไม่ได้เก็บใน Drive ของระบบ ตรวจด้วย AI ไม่ได้");
   if(ids.length>6) throw new Error("AI ตรวจได้ครั้งละไม่เกิน 6 รูป");
-  let res; try{ res=await S._post({type:"ai-check-receipt",ids}); }catch(e){ throw new Error("ต่อหลังบ้านไม่ได้ ลองใหม่อีกครั้ง"); }
+  /* หลังบ้านไม่ว่าง (ล็อกหมดเวลา · ทำงานพร้อมกันเยอะ) หรือเน็ตสะดุด = รอแล้วลองใหม่เอง 2 ครั้ง
+     ทั้งสองกรณีล้มก่อนเรียก AI จึงลองซ้ำได้โดยไม่เสียเงินซ้ำ */
+  const busy=er=>/ล็อก|lock|too many|timed? ?out|หมดเวลา/i.test(String(er||""));
+  let res, net=false;
+  for(let t=0;t<3;t++){
+    if(t) await new Promise(r=>setTimeout(r,(window.AI_RETRY_MS||2500)*t));
+    try{ res=await S._post({type:"ai-check-receipt",ids}); net=false; }catch(e){ net=true; continue; }
+    if(!(res&&!res.ok&&busy(res.error||res.message))) break;
+  }
+  if(net) throw new Error("ต่อหลังบ้านไม่ได้ ลองใหม่อีกครั้ง");
   if(!res||!res.ok){ const er=String(res&&res.error||"");
     const fatal=(m)=>Object.assign(new Error(m),{fatal:true});
     if(/unknown type/.test(er)) throw fatal("หลังบ้านยังไม่รองรับ AI ตรวจใบเสร็จ ให้ผู้ดูแลระบบ Deploy Apps Script รุ่นใหม่");
@@ -2150,7 +2159,7 @@ function adminList(body,r){
     const need=aiNeed(), nPh=need.reduce((a,c)=>a+(c.photos||[]).length,0);
     const d=document.createElement("div");
     d.innerHTML=`<p style="font-size:16px;margin:0 0 10px">ให้ AI ตรวจ <b>${need.length} ใบ</b> (${nPh} รูป) ${F.round==="_all"?"ทุกรอบ":"รอบ "+esc(roundLabel(F.round))}</p>
-      <div class="muted" style="line-height:1.6">ค่าใช้จ่ายประมาณ ${baht(Math.max(1,Math.ceil(nPh*0.7)))} บาท · ใช้เวลาราว ${Math.max(1,Math.ceil(need.length*20/3/60))} นาที<br>ใบที่ตรวจแล้วจะข้าม · ระหว่างตรวจอย่าปิดหน้านี้ · AI แค่เตือน คนยังเป็นคนทำเบิก</div>`;
+      <div class="muted" style="line-height:1.6">ค่าใช้จ่ายประมาณ ${baht(Math.max(1,Math.ceil(nPh*0.7)))} บาท · ใช้เวลาราว ${Math.max(1,Math.ceil(need.length*20/2/60))} นาที<br>ใบที่ตรวจแล้วจะข้าม · ระหว่างตรวจอย่าปิดหน้านี้ · AI แค่เตือน คนยังเป็นคนทำเบิก</div>`;
     modal("AI ตรวจใบเสร็จทั้งรอบ",d,()=>{ aiBulk(need); },"เริ่มตรวจ");
   }; }
   const drawBulk=list=>{
