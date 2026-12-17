@@ -469,30 +469,155 @@
     var a = document.createElement('a'); a.href = url; a.download = name || 'photo.jpg';
     document.body.appendChild(a); a.click(); a.remove();
   }
-  /* หน้าต่างขยายรูป: มีปุ่มหมุนซ้าย/ขวา + ดาวน์โหลด (ไฟล์ที่ได้ = ภาพตามที่หมุนอยู่) */
-  function zoomPhoto(src, name) {
+  /* หน้าต่างขยายรูป: ซูม (แตะรูป · ปุ่ม − + · หยิกสองนิ้ว · Ctrl+ล้อเมาส์) · หมุนซ้าย/ขวา · ดาวน์โหลด (ไฟล์ = ภาพตามที่หมุนอยู่)
+     opts (ไม่บังคับ):
+       list    = ลิงก์รูปทั้งชุด → มีปุ่ม ‹ › เลื่อนดูทีละรูป (ลูกศรซ้าย/ขวาบนคีย์บอร์ดก็ได้)
+       index   = ลำดับรูปที่เปิดก่อน · nameOf(i) = ชื่อไฟล์ตอนดาวน์โหลดรูปที่ i
+       caption = ข้อความหัวหน้าต่าง (เช่น สาขา · เลขที่ · ยอด)
+       actions = ปุ่มทำงานต่อจากหน้าต่างนี้เลย [{ text, title, kind:'ok'|'done', onClick(btn, close) }]
+                 kind 'done' = ป้ายบอกสถานะ ไม่ใช่ปุ่ม */
+  function zoomPhoto(src, name, opts) {
+    opts = opts || {};
+    var list = (opts.list && opts.list.length) ? opts.list.slice() : [src];
+    var idx = opts.index != null ? opts.index : Math.max(0, list.indexOf(src));
+    if (list[idx] !== src && src) list[idx] = src;
+    var nameOf = function (i) { return typeof opts.nameOf === 'function' ? opts.nameOf(i) : name; };
     var m = document.createElement('div'); m.className = 'zoom';
-    var im = new Image(); im.alt = 'รูปขยาย'; im.src = src;
-    var cur = src, blob = null;
-    var bar = document.createElement('div'); bar.className = 'zbar';
-    function mk(t, title, fn) {
+    var stage = document.createElement('div'); stage.className = 'zstage';
+    var im = new Image(); im.alt = 'รูปขยาย'; im.draggable = false;
+    var cur = list[idx], blob = null, scale = 1, baseW = 0;
+    function mk(t, title, fn, cls) {
       var b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.title = title;
+      b.setAttribute('aria-label', title); if (cls) b.className = cls;
       b.onclick = function (e) { e.stopPropagation(); fn(b); }; return b;
     }
+    function close() {
+      if (blob) URL.revokeObjectURL(blob);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      m.remove();
+    }
+    /* ซูมรอบจุด (cx, cy) บนจอ: จุดที่ชี้อยู่ยังอยู่ใต้นิ้ว/เมาส์หลังซูม */
+    function setScale(s, cx, cy) {
+      s = Math.max(1, Math.min(5, s)); if (s < 1.05) s = 1;
+      if (s === scale) return;
+      var r = im.getBoundingClientRect(), sr = stage.getBoundingClientRect();
+      if (scale === 1) baseW = r.width;
+      if (cx == null) { cx = sr.left + sr.width / 2; cy = sr.top + sr.height / 2; }
+      var fx = r.width ? (cx - r.left) / r.width : 0.5, fy = r.height ? (cy - r.top) / r.height : 0.5;
+      fx = Math.max(0, Math.min(1, fx)); fy = Math.max(0, Math.min(1, fy));
+      scale = s;
+      if (s === 1) { m.classList.remove('zin'); im.style.width = ''; return; }
+      m.classList.add('zin'); im.style.width = Math.round(baseW * s) + 'px';
+      var nr = im.getBoundingClientRect();
+      stage.scrollLeft += (nr.left + fx * nr.width) - cx;
+      stage.scrollTop += (nr.top + fy * nr.height) - cy;
+    }
+    function show(i) {
+      idx = (i + list.length) % list.length;
+      if (blob) { URL.revokeObjectURL(blob); blob = null; }
+      cur = list[idx]; setScale(1); im.src = cur;
+      if (counter) counter.textContent = (idx + 1) + ' / ' + list.length;
+    }
     function rot(d) {
-      rotatedPhotoUrl(cur, d).then(function (u) { if (blob) URL.revokeObjectURL(blob); blob = u; cur = u; im.src = u; })
+      rotatedPhotoUrl(cur, d).then(function (u) { if (blob) URL.revokeObjectURL(blob); blob = u; cur = u; setScale(1); im.src = u; })
         .catch(function () { alert('หมุนรูปนี้ไม่ได้'); });
     }
-    bar.appendChild(mk('↺ หมุนซ้าย', 'หมุนซ้าย 90°', function () { rot(-90); }));
-    bar.appendChild(mk('↻ หมุนขวา', 'หมุนขวา 90°', function () { rot(90); }));
-    bar.appendChild(mk('⬇ ดาวน์โหลด', 'ดาวน์โหลดรูปตามที่เห็น', function () {
-      if (/^blob:/.test(cur)) { saveBlobUrl(cur, name); return; }
-      rotatedPhotoUrl(cur, 0).then(function (u) { saveBlobUrl(u, name); }).catch(function () { window.open(cur, '_blank'); });
-    }));
-    bar.appendChild(mk('✕ ปิด', 'ปิด', function () { m.remove(); }));
-    im.onclick = function (e) { e.stopPropagation(); };
-    m.onclick = function () { if (blob) URL.revokeObjectURL(blob); m.remove(); };
-    m.appendChild(im); m.appendChild(bar); document.body.appendChild(m);
+    function onKey(e) {
+      if (e.key === 'Escape') close();
+      else if (list.length > 1 && e.key === 'ArrowRight') show(idx + 1);
+      else if (list.length > 1 && e.key === 'ArrowLeft') show(idx - 1);
+    }
+
+    /* หัวหน้าต่าง: ข้อความ + ปิด */
+    var head = document.createElement('div'); head.className = 'zhead';
+    var cap = document.createElement('div'); cap.className = 'zcap'; cap.textContent = opts.caption || '';
+    head.appendChild(cap); head.appendChild(mk('✕ ปิด', 'ปิด', close, 'zclose'));
+
+    /* แถบเครื่องมือ */
+    var bar = document.createElement('div'); bar.className = 'zbar';
+    var counter = null;
+    if (list.length > 1) {
+      var nav = document.createElement('div'); nav.className = 'zgrp';
+      counter = document.createElement('span'); counter.className = 'zcount';
+      nav.appendChild(mk('‹', 'รูปก่อนหน้า', function () { show(idx - 1); }, 'zi'));
+      nav.appendChild(counter);
+      nav.appendChild(mk('›', 'รูปถัดไป', function () { show(idx + 1); }, 'zi'));
+      bar.appendChild(nav);
+    }
+    var tools = document.createElement('div'); tools.className = 'zgrp';
+    tools.appendChild(mk('−', 'ซูมออก', function () { setScale(scale / 1.6); }, 'zi'));
+    tools.appendChild(mk('+', 'ซูมเข้า', function () { setScale(scale * 1.6); }, 'zi'));
+    tools.appendChild(mk('↺', 'หมุนซ้าย 90°', function () { rot(-90); }, 'zi'));
+    tools.appendChild(mk('↻', 'หมุนขวา 90°', function () { rot(90); }, 'zi'));
+    tools.appendChild(mk('⬇', 'ดาวน์โหลดรูปตามที่เห็น', function () {
+      var nm = nameOf(idx);
+      if (/^blob:/.test(cur)) { saveBlobUrl(cur, nm); return; }
+      rotatedPhotoUrl(cur, 0).then(function (u) { saveBlobUrl(u, nm); }).catch(function () { window.open(cur, '_blank'); });
+    }, 'zi'));
+    bar.appendChild(tools);
+    var acts = (opts.actions || []).filter(Boolean);
+    if (acts.length) {
+      var ag = document.createElement('div'); ag.className = 'zact';
+      acts.forEach(function (a) {
+        if (a.kind === 'done') { var sp = document.createElement('span'); sp.className = 'zdone'; sp.textContent = a.text; ag.appendChild(sp); return; }
+        ag.appendChild(mk(a.text, a.title || a.text, function (b) { a.onClick(b, close); }, 'zok'));
+      });
+      bar.appendChild(ag);
+    }
+
+    /* แตะรูป = ซูมเข้า 2.5 เท่าตรงจุดที่แตะ / แตะอีกครั้ง = กลับขนาดพอดีจอ · ลากด้วยเมาส์เพื่อเลื่อนดู */
+    var drag = null, moved = false;
+    im.addEventListener('pointerdown', function (e) {
+      moved = false;
+      if (scale > 1 && e.pointerType === 'mouse') drag = { x: e.clientX, y: e.clientY, l: stage.scrollLeft, t: stage.scrollTop };
+    });
+    function onMove(e) {
+      if (!drag) return;
+      var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 5) moved = true;
+      stage.scrollLeft = drag.l - dx; stage.scrollTop = drag.t - dy;
+    }
+    function onUp() { drag = null; }
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    im.onclick = function (e) {
+      e.stopPropagation();
+      if (moved) { moved = false; return; }
+      setScale(scale > 1 ? 1 : 2.5, e.clientX, e.clientY);
+    };
+    /* หยิกสองนิ้วบนมือถือ */
+    var pinch = null;
+    stage.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 2) return;
+      var a = e.touches[0], b = e.touches[1];
+      pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), s: scale };
+    }, { passive: true });
+    stage.addEventListener('touchmove', function (e) {
+      if (!pinch || e.touches.length !== 2) return;
+      e.preventDefault();
+      var a = e.touches[0], b = e.touches[1];
+      var d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      setScale(pinch.s * d / pinch.d, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+    }, { passive: false });
+    stage.addEventListener('touchend', function (e) { if (e.touches.length < 2) pinch = null; });
+    /* Ctrl + ล้อเมาส์ / หยิกบน trackpad */
+    stage.addEventListener('wheel', function (e) {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      setScale(scale * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX, e.clientY);
+    }, { passive: false });
+
+    stage.onclick = function (e) { e.stopPropagation(); };
+    head.onclick = function (e) { e.stopPropagation(); };
+    bar.onclick = function (e) { e.stopPropagation(); };
+    m.onclick = close;   /* กดพื้นที่มืดรอบรูป = ปิด */
+    stage.appendChild(im);
+    m.appendChild(head); m.appendChild(stage); m.appendChild(bar);
+    document.body.appendChild(m);
+    document.addEventListener('keydown', onKey);
+    show(idx);
   }
   /* ปุ่มหมุนใต้รูปในการ์ดเอกสาร: หมุนที่ตัวรูปและเปลี่ยนลิงก์ดาวน์โหลดให้เป็นไฟล์ที่หมุนแล้ว
      คืน [ปุ่มซ้าย, ปุ่มขวา] — origUrl = ลิงก์รูปเดิม · im = <img> · dl = <a> ปุ่มดาวน์โหลด */

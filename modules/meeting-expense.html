@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="hub-mod.css?v=20261020a">
+<link rel="stylesheet" href="hub-mod.css?v=20261217a">
 <style>
 /* ระบบเบิกเงินประชุม — โครงแบบ "ตารางบัญชี" (เมนูซ้าย + ตาราง) ในสีส้มของฮับ
    ส่วนกลาง (ปุ่ม ช่องกรอก กล่องหน้าต่าง แจ้งเตือน) อยู่ที่ hub-mod.css
@@ -884,7 +884,7 @@ select,.tabs2 select,.main>.head select{padding-top:0!important;padding-bottom:6
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.53.0/dist/umd/supabase.js"></script>
 <script src="hub-sync.js?v=20261214a"></script>
-<script src="hub-docstore.js?v=20261214a"></script>
+<script src="hub-docstore.js?v=20261217a"></script>
 <script>
 "use strict";
 const {Hub, Cfg} = HubMod;
@@ -1033,9 +1033,25 @@ function newDocNo(){
 
 /* ───── รูป ───── */
 function zoom(src){ HubMod.zoomPhoto(src,"เอกสาร-"+Date.now().toString(36)+".jpg"); }   /* ขยาย + หมุน + ดาวน์โหลดตามที่หมุน */
-function photoStrip(urls){
+/* ขยายรูปใบเสร็จของใบเบิก: เลื่อนดูทุกรูป · ซูม · ผู้ดูแลกดทำเบิกได้จากหน้าต่างรูปเลย
+   list = ลิงก์รูปที่เห็นอยู่ (รูปที่หมุนแล้วในกล่องรายละเอียด) · after = ทำหลังทำเบิกสำเร็จ (เช่น ปิดกล่องรายละเอียด) */
+function zoomClaim(x,k,list,after){
+  const photos=(list&&list.length?list:x.photos)||[], st=statusOf(x), base=x.docNo||x.id, acts=[];
+  if(ME.role!=="branch"&&can("update-status")){
+    if(st==="อนุมัติ") acts.push({kind:"done",text:"✓ ทำเบิกแล้ว"+(x.statusBy?" · "+x.statusBy:"")});
+    else if(st==="ไม่อนุมัติ") acts.push({kind:"done",text:"ส่งกลับ (ไม่อนุมัติ) แล้ว"});
+    else acts.push({kind:"ok",text:"✓ ทำเบิก",title:"ทำเบิกใบนี้",onClick:async(b,close)=>{
+      b.disabled=true; b.textContent="กำลังบันทึก…";
+      try{ await changeStatus(S.get("claims",x.id)||x,"อนุมัติ"); toast("อัปเดตสถานะเป็น “ทำเบิกแล้ว” แล้ว"); close(); if(after) after(); }
+      catch(err){ toast(err.message||"อัปเดตสถานะไม่สำเร็จ"); b.disabled=false; b.textContent="✓ ทำเบิก"; }
+    }});
+  }
+  HubMod.zoomPhoto(photos[k],base+"-"+(k+1)+".jpg",{list:photos,index:k,nameOf:i=>base+"-"+(i+1)+".jpg",
+    caption:Branches.label(x.branchCode,x.branchName)+" · "+base+" · "+baht(x.amount)+" บาท",actions:acts});
+}
+function photoStrip(urls,x){
   const ph=document.createElement("div"); ph.className="photos";
-  (urls||[]).forEach(u=>{const i=new Image();i.src=u;i.alt="รูปเอกสาร";i.loading="lazy";i.onclick=()=>zoom(u);ph.appendChild(i);});
+  (urls||[]).forEach((u,k)=>{const i=new Image();i.src=u;i.alt="รูปเอกสาร";i.loading="lazy";i.onclick=()=>x?zoomClaim(x,k):zoom(u);ph.appendChild(i);});
   return ph;
 }
 function thumbs(urls){
@@ -1622,7 +1638,7 @@ function slip(x,admin,compact){
     ${false?`<div class="note-cut">ขอเบิก ${money(x.claimedAmount)} ฿ · ตัดตามวงเงิน เหลือ ${money(x.amount)} ฿</div>`:""}
     ${x.note?`<div class="desc">${esc(x.note)}</div>`:""}
     ${x.reviewNote?`<div class="note-no">ผู้ดูแล: ${esc(x.reviewNote)}</div>`:""}${editNote(x)}`;
-  const ph=photoStrip(x.photos);
+  const ph=photoStrip(x.photos,x);
   if(ph.children.length) s.appendChild(ph);
   const a=document.createElement("div"); a.className="acts";
   if(manage) a.appendChild(statusSelect(x));
@@ -1797,12 +1813,14 @@ function detail(x){
     <div class="dmr" style="background:#f4f5f8;border-radius:16px;padding:16px"><div class="dmh" style="margin-bottom:12px"><h3 style="font-size:16px">เอกสารแนบ</h3><span class="cnt">${photos.length} ไฟล์</span></div>
       <div class="adpics" id="adPics">${photos.length?"":'<div class="muted" style="padding:30px 0;text-align:center">ไม่มีรูปแนบ</div>'}</div></div></div>`;
   let box;
+  /* ขยายจากกล่องนี้ = ใช้รูปตามที่หมุนอยู่ · ทำเบิกจากหน้าต่างรูปแล้วปิดกล่องนี้ให้ด้วย */
+  const zoomDet=k=>zoomClaim(x,k,[...$("#adPics",d).querySelectorAll(".dpic img")].map(i=>i.src),()=>{ if(box) box.remove(); });
   photos.forEach((u,k)=>{
     const w=document.createElement("div"); w.className="dpic";
-    const im=new Image(); im.src=u; im.alt="หลักฐานแนบ "+(k+1); im.onclick=()=>HubMod.zoomPhoto(im.src,(x.docNo||x.id)+"-"+(k+1)+".jpg");
+    const im=new Image(); im.src=u; im.alt="หลักฐานแนบ "+(k+1); im.onclick=()=>zoomDet(k);
     const cap=document.createElement("div"); cap.className="dcap"; cap.textContent="หลักฐานแนบ "+(k+1);
     const bt=document.createElement("div"); bt.className="dpb";
-    const z=Object.assign(document.createElement("button"),{className:"btn ghost sm",textContent:"🔍 ขยาย"}); z.onclick=()=>HubMod.zoomPhoto(im.src,(x.docNo||x.id)+"-"+(k+1)+".jpg");
+    const z=Object.assign(document.createElement("button"),{className:"btn ghost sm",textContent:"🔍 ขยาย"}); z.onclick=()=>zoomDet(k);
     const dl=Object.assign(document.createElement("a"),{className:"btn ghost sm",textContent:"⬇ ดาวน์โหลด",href:u,download:(x.docNo||x.id)+"-"+(k+1)+".jpg",target:"_blank",rel:"noopener"});
     bt.append(...HubMod.photoRotateButtons(u,im,dl,(x.docNo||x.id)+"-"+(k+1)+".jpg"),z,dl); w.append(im,cap,bt); $("#adPics",d).appendChild(w);
   });
