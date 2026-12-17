@@ -9439,6 +9439,8 @@ function quickDeleteBranch(code) {
     okText: 'ลบเลย'
   }).then(function(ok){
     if (!ok) return;
+    /* เก็บของเดิมไว้ให้กดเลิกลบได้ */
+    var undo = { code: code, name: BRANCHES[code], bzm: BRANCH_BZM_MAP[code], brand: BRANCH_BRAND_MAP[code], status: BRANCH_STATUS_MAP[code] };
     delete BRANCHES[code];
     delete BRANCH_BZM_MAP[code];
     delete BRANCH_BRAND_MAP[code];
@@ -9448,8 +9450,34 @@ function quickDeleteBranch(code) {
     _syncBranchesSync('กำลังซิงค์ Cloud...', 'var(--text2)');
     saveBranchesToCloud()
       .then(function(){ _syncBranchesSync('✓ ลบและซิงค์ Cloud สำเร็จ', 'var(--green)'); })
-      .catch(function(err){ _syncBranchesSync('⚠ ลบในเครื่องแล้ว · Cloud sync: ' + err.message, 'var(--text3)'); });
+      .catch(function(err){ _syncBranchesSync('⚠ ลบในเครื่องแล้ว · Cloud sync: ' + err.message, 'var(--text3)'); })
+      .then(function(){ _branchUndoBtn('branchMgmtSync', undo.name, function(){ _undoDeleteBranch(undo); }); });
   });
+}
+
+/* ปุ่มเลิกลบสาขา — อยู่ต่อท้ายข้อความซิงค์จนกว่าจะมีงานอื่นเขียนทับข้อความ */
+function _branchUndoBtn(elId, name, fn) {
+  var el = document.getElementById(elId);
+  if (!el) return;
+  var b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = '↩ เลิกลบ ' + (name || '');
+  b.style.cssText = 'margin-left:8px;font:inherit;font-size:12px;font-weight:700;padding:4px 12px;border-radius:999px;border:1px solid var(--border,#ddd);background:#fff;color:var(--text,#222);cursor:pointer;';
+  b.onclick = function(){ b.remove(); fn(); };
+  el.appendChild(b);
+}
+function _undoDeleteBranch(u) {
+  if (!u || BRANCHES[u.code]) return;   /* มีรหัสนี้แล้ว (เพิ่มใหม่ไปแล้ว) ไม่เขียนทับ */
+  BRANCHES[u.code] = u.name;
+  if (u.bzm != null) BRANCH_BZM_MAP[u.code] = u.bzm;
+  if (u.brand != null) BRANCH_BRAND_MAP[u.code] = u.brand;
+  if (u.status != null) BRANCH_STATUS_MAP[u.code] = u.status;
+  saveBranchesLocal();
+  renderBranchMgmtList();
+  _syncBranchesSync('กำลังซิงค์ Cloud...', 'var(--text2)');
+  saveBranchesToCloud()
+    .then(function(){ _syncBranchesSync('✓ กู้คืน ' + u.name + ' แล้ว', 'var(--green)'); })
+    .catch(function(err){ _syncBranchesSync('⚠ กู้คืนในเครื่องแล้ว · Cloud sync: ' + err.message, 'var(--text3)'); });
 }
 
 function deleteCurrentBranch() {
@@ -9665,14 +9693,24 @@ function quickDeleteJdBranch(idx) {
     okText: 'ลบเลย'
   }).then(function(ok){
     if (!ok) return;
-    JAEDAENG_BRANCHES.splice(idx, 1);
+    var removed = JAEDAENG_BRANCHES.splice(idx, 1)[0];
     saveJdBranchesLocal();
     renderJdBranchMgmtList();
     _populateJdFilter();
     _syncJdBranchesSync('กำลังซิงค์ Cloud...', 'var(--text2)');
     saveJdBranchesToCloud()
       .then(function(){ _syncJdBranchesSync('✓ ลบและซิงค์ Cloud สำเร็จ', 'var(--green)'); })
-      .catch(function(err){ _syncJdBranchesSync('⚠ ลบในเครื่องแล้ว · Cloud sync: ' + err.message, 'var(--text3)'); });
+      .catch(function(err){ _syncJdBranchesSync('⚠ ลบในเครื่องแล้ว · Cloud sync: ' + err.message, 'var(--text3)'); })
+      .then(function(){ _branchUndoBtn('jdBranchMgmtSync', removed && removed.name, function(){
+        JAEDAENG_BRANCHES.splice(Math.min(idx, JAEDAENG_BRANCHES.length), 0, removed);
+        saveJdBranchesLocal();
+        renderJdBranchMgmtList();
+        _populateJdFilter();
+        _syncJdBranchesSync('กำลังซิงค์ Cloud...', 'var(--text2)');
+        saveJdBranchesToCloud()
+          .then(function(){ _syncJdBranchesSync('✓ กู้คืน ' + removed.name + ' แล้ว', 'var(--green)'); })
+          .catch(function(err){ _syncJdBranchesSync('⚠ กู้คืนในเครื่องแล้ว · Cloud sync: ' + err.message, 'var(--text3)'); });
+      }); });
   });
 }
 
