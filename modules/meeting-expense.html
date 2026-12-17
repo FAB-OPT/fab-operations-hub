@@ -2536,7 +2536,40 @@ function printHtml(html){
   Promise.race([ready,new Promise(r=>setTimeout(r,2500))]).then(()=>setTimeout(()=>{ try{ w.focus(); w.print(); }catch(e){ toast("สั่งพิมพ์ไม่สำเร็จ: "+e.message); } },200));
 }
 
-/* หน้าต่างเลือกรายงาน + รูปแบบไฟล์ (Excel / PDF) */
+/* ── ไฟล์ภาพ (.png): วาดหน้ารายงานชุดเดียวกับ PDF ลงภาพ ไว้ส่งต่อใน LINE / แชต ──
+   วาดในกรอบซ่อนนอกจอ (ฟอนต์และสีเหมือน PDF) ด้วย html2canvas · ตัวหนังสือใหญ่กว่า PDF ให้อ่านบนมือถือได้
+   ความคมชัด 2 เท่า แต่ลดลงเองถ้าภาพใหญ่เกินที่มือถือรับได้ (~16 ล้านพิกเซล) */
+const IMG_CSS=`body{background:#fff;padding:28px 32px}td,th{font-size:12.5px!important;padding:4px 5px!important}.mt th{font-size:11.5px!important}h1{font-size:20px!important}.hd{font-size:17px!important}.foot{font-size:12px!important}`;
+function htmlToPng(html,name,widthPx){
+  return new Promise((ok,no)=>{
+    const old=document.getElementById("rptImgFrame"); if(old) old.remove();
+    const fr=document.createElement("iframe"); fr.id="rptImgFrame"; fr.setAttribute("aria-hidden","true");
+    fr.style.cssText="position:fixed;left:-20000px;top:0;width:"+widthPx+"px;height:400px;border:0";
+    document.body.appendChild(fr);
+    const done=(err,v)=>{ fr.remove(); err?no(err):ok(v); };
+    const w=fr.contentWindow, d=w.document;
+    d.open(); d.write(html.replace("</head>","<style>"+IMG_CSS+"</style></head>")); d.close();
+    const s=d.createElement("script"); s.src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js";
+    s.onerror=()=>done(new Error("โหลดตัวสร้างไฟล์ภาพไม่ได้ — ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่"));
+    s.onload=()=>{
+      const fonts=(d.fonts&&d.fonts.ready)?d.fonts.ready:Promise.resolve();
+      Promise.race([fonts,new Promise(r=>setTimeout(r,3000))]).then(()=>{
+        const W=d.documentElement.scrollWidth, H=d.documentElement.scrollHeight;
+        fr.style.height=H+"px";
+        const scale=Math.max(1,Math.min(2,Math.sqrt(16e6/(W*H))));
+        return w.html2canvas(d.documentElement,{scale,backgroundColor:"#ffffff",width:W,height:H,windowWidth:W,windowHeight:H,logging:false});
+      }).then(c=>c.toBlob(b=>{
+        if(!b) return done(new Error("สร้างไฟล์ภาพไม่สำเร็จ"));
+        const a=document.createElement("a"); a.href=URL.createObjectURL(b); a.download=name;
+        document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},800);
+        done(null,name);
+      },"image/png")).catch(e=>done(e instanceof Error?e:new Error("สร้างไฟล์ภาพไม่สำเร็จ")));
+    };
+    d.head.appendChild(s);
+  });
+}
+
+/* หน้าต่างเลือกรายงาน + รูปแบบไฟล์ (Excel / PDF / ภาพ) */
 function openReportExport(pref,opt){
   opt=opt||{};
   const rids=[...new Set(ROUNDS().map(x=>x.id).concat(CLAIMS().map(roundIdOf)))].filter(Boolean).sort().reverse();
@@ -2553,7 +2586,7 @@ function openReportExport(pref,opt){
     +card("month","2","สรุปเบิกตามเดือน","รายสาขาของรอบเดียว พร้อมผู้รับเงิน จำนวนเงิน เบิก (ยอดที่สาขากรอก) และวงเงินของสาขา · เรียงตามรหัสสาขา",
       `<select id="xr" style="min-width:200px">${rids.map(id=>`<option value="${id}" ${id===rid0?"selected":""}>รอบ ${esc(roundLabel(id))}</option>`).join("")}</select>`)
     +`<div class="f2"><div class="field" style="margin-top:6px"><label>นับยอดเบิก</label><select id="xb"><option value="ok">เฉพาะที่ทำเบิกแล้ว</option><option value="all">รวมรอทำเบิก</option></select></div>
-      <div class="field" style="margin-top:6px"><label>รูปแบบไฟล์</label><select id="xf"><option value="xlsx">Excel (.xlsx)</option><option value="pdf">PDF (พิมพ์ A4 แนวนอน)</option></select></div></div>
+      <div class="field" style="margin-top:6px"><label>รูปแบบไฟล์</label><select id="xf"><option value="xlsx">Excel (.xlsx)</option><option value="pdf">PDF (พิมพ์ A4 แนวนอน)</option><option value="png">รูปภาพ (.png) ส่งต่อใน LINE ได้</option></select></div></div>
       <div class="muted" id="xhint" style="font-size:12.5px;margin-top:6px"></div>`;
   /* เดือนก่อนหน้าที่ยังไม่มียอดเลย (เช่น ก่อนเริ่มใช้ระบบ) → ชวนนำเข้าประวัติจากไฟล์ Excel ได้จากตรงนี้ */
   if(can("manage-payees")){
@@ -2567,7 +2600,7 @@ function openReportExport(pref,opt){
       f.insertBefore(box,f.firstChild);
     }
   }
-  const hint=()=>{ $("#xhint",f).textContent=$("#xf",f).value==="pdf"?"PDF: จะเปิดหน้าต่างพิมพ์ ให้เลือกเครื่องพิมพ์เป็น “บันทึกเป็น PDF” (Save as PDF)":""; };
+  const hint=()=>{ const v=$("#xf",f).value; $("#xhint",f).textContent=v==="pdf"?"PDF: จะเปิดหน้าต่างพิมพ์ ให้เลือกเครื่องพิมพ์เป็น “บันทึกเป็น PDF” (Save as PDF)":v==="png"?"รูปภาพ: ได้ไฟล์ .png 1 ไฟล์ ทั้งรายงานในภาพเดียว":""; };
   f.querySelectorAll("input[name=xk]").forEach(i=>i.onchange=()=>{ kind=i.value; f.querySelectorAll(".xrp").forEach(l=>{ const on=l.dataset.k===kind; l.style.borderColor=on?"#ff6b1a":"#e6e8ec"; l.style.background=on?"#fff8f2":"#fff"; }); });
   f.querySelectorAll("#xy,#xr").forEach(s=>s.addEventListener("focus",()=>{ const k=s.id==="xy"?"bzm":"month"; kind=k; const i=f.querySelector("input[value="+k+"]"); i.checked=true; i.onchange(); }));
   $("#xf",f).onchange=hint; hint();
@@ -2576,6 +2609,12 @@ function openReportExport(pref,opt){
     const D=kind==="bzm"?rptBzmData($("#xy",f).value,basis):rptMonthData($("#xr",f).value,basis);
     if(!D) throw new Error("ไม่มีข้อมูลในช่วงที่เลือก");
     if(fmt==="pdf"){ printHtml(kind==="bzm"?rptBzmHtml(D):rptMonthHtml(D)); toast("เปิดหน้าต่างพิมพ์ — เลือก “บันทึกเป็น PDF”"); return; }
+    if(fmt==="png"){
+      const nm=kind==="bzm"?"สรุปเบิกตาม-BZM-"+D.be+".png":"สรุปเบิกตามเดือน-"+String(D.mo).padStart(2,"0")+"-"+String(D.be%100).padStart(2,"0")+".png";
+      toast("กำลังสร้างไฟล์ภาพ…");
+      await htmlToPng(kind==="bzm"?rptBzmHtml(D):rptMonthHtml(D),nm,kind==="bzm"?1600:1150);
+      toast("ส่งออก "+nm+" แล้ว"); return;
+    }
     const ExcelJS=await loadExcelJs(), out=kind==="bzm"?rptBzmXlsx(ExcelJS,D):rptMonthXlsx(ExcelJS,D);
     const buf=await out.wb.xlsx.writeBuffer();
     const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
@@ -2954,7 +2993,7 @@ function adminIO(body){
   body.innerHTML=`<div class="head"><h1>ส่งออก / นำเข้า</h1><span class="sp"></span>${updLabel()}</div>
     <div class="iog">
       <div class="glass-card ioc"><h3>${mi("excel",22)} ส่งออก</h3>${canExp?
-        row("bars","รายงานเบิกเงินประชุม","สรุปตาม BZM ทั้งปี หรือรายสาขารายเดือน · เลือกไฟล์ Excel หรือ PDF (พิมพ์) ได้",`<button class="tbtn pri" id="xrep">ส่งออกรายงาน</button>`)
+        row("bars","รายงานเบิกเงินประชุม","สรุปตาม BZM ทั้งปี หรือรายสาขารายเดือน · เลือกไฟล์ Excel, PDF (พิมพ์) หรือรูปภาพ (.png) ได้",`<button class="tbtn pri" id="xrep">ส่งออกรายงาน</button>`)
         +row("doc","ข้อมูลเอกสารเบิก (CSV)","ทุกใบของรอบที่เลือก พร้อมผู้ทำการเบิก ผู้รับเงิน และสถานะ · กดส่งออกแล้วเลือกรอบ",`<button class="tbtn" id="xcsv">ส่งออก</button>`)
         :`<div class="muted" style="padding:14px 0">บัญชีนี้ไม่มีสิทธิ์ส่งออก</div>`}</div>
       <div class="glass-card ioc"><h3>${mi("upload",22)} นำเข้า</h3>${canImp?
