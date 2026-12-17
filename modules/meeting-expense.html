@@ -2509,23 +2509,40 @@ table{width:100%;border-collapse:collapse;table-layout:fixed}td,th{border:.6pt s
 th{background:#ffff00;font-weight:700;text-align:center}.c{text-align:center}.r{text-align:right;font-variant-numeric:tabular-nums}.b{font-weight:700}
 .blk{break-inside:avoid;page-break-inside:avoid;margin-bottom:7mm}.hd{display:flex;font-weight:700;font-size:13pt}.hd .l{background:#b4ddea;padding:3pt 6pt;width:41%}.hd .rt{background:#f8cbad;padding:3pt 6pt;flex:1;text-align:center}
 .or{background:#f8cbad}.gy{background:#f2f2f2}.mt th,.mt td{padding:2pt 2pt}.mt th{font-size:7pt;line-height:1.15}.mt td{font-size:7.6pt}.foot{font-size:8pt;color:#666;font-style:italic;margin-top:3mm}h1{font-size:15pt;text-align:center;margin:0 0 4mm}thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}`;
-function rptBzmHtml(D){
+/* แบ่งหน้าสำหรับไฟล์ภาพ: นับแถวสาขา หน้าละ per แถว · บล็อก BZM ที่ล้นหน้าไปต่อหน้าถัดไป (หัวบล็อกเขียน "(ต่อ)") */
+function rptBzmPages(D,per){
+  const pages=[]; let cur=[], n=0;
+  D.groups.forEach(z=>{ let i=0;
+    while(i<z.rows.length){
+      if(n>=per){ pages.push(cur); cur=[]; n=0; }
+      const take=Math.min(per-n,z.rows.length-i);
+      cur.push({z,rows:z.rows.slice(i,i+take),start:i,cont:i>0,end:i+take>=z.rows.length});
+      i+=take; n+=take; } });
+  if(cur.length) pages.push(cur);
+  return pages.length?pages:[[]];
+}
+function rptMonthPages(D,per){ const out=[]; for(let i=0;i<D.rows.length;i+=per) out.push(D.rows.slice(i,i+per)); return out.length?out:[[]]; }
+/* pg (ไม่บังคับ) = หน้าหนึ่งของไฟล์ภาพ { parts|rows, i, n, last } · ไม่ส่ง = ทั้งรายงาน (PDF) */
+function rptBzmHtml(D,pg){
   const mh=Array.from({length:12},(_,i)=>`<th>${MONTHS_FULL[i+1]}</th>`).join("");
   const cg=`<colgroup><col style="width:3%"><col style="width:5.5%"><col style="width:4.5%"><col style="width:13%"><col style="width:7%">${Array(12).fill('<col style="width:4.9%">').join("")}<col style="width:8%"></colgroup>`;
   const mc=(arr,cls)=>Array.from({length:12},(_,i)=>`<td class="r ${cls||""}">${i+1<=D.lastM?pf(arr[i+1]):""}</td>`).join("");
-  const blocks=D.groups.map(z=>`<div class="blk"><div class="hd"><div class="l">BZM  ${esc(z.full)}</div><div class="rt">เบิกเงินประชุมร้าน ปี${D.be}</div></div>
+  const parts=pg?pg.parts:D.groups.map(z=>({z,rows:z.rows,start:0,cont:false,end:true}));
+  const pno=pg&&pg.n>1?` · หน้า ${pg.i}/${pg.n}`:"";
+  const blocks=parts.map(({z,rows,start,cont,end})=>`<div class="blk"><div class="hd"><div class="l">BZM  ${esc(z.full)}${cont?" (ต่อ)":""}</div><div class="rt">เบิกเงินประชุมร้าน ปี${D.be}${pno}</div></div>
     <table class="mt">${cg}<thead><tr><th>NO.</th><th>BZM</th><th colspan="2">สาขา</th><th>วงเงินประชุม</th>${mh}<th>รวม</th></tr></thead><tbody>
-    ${z.rows.map((x,i)=>{ const bs=brStyle(String(x.b.code)); return `<tr><td class="c"${bs}>${i+1}</td><td class="c"${bs}>${esc(z.short)}</td><td class="c"${bs}>${esc(String(x.b.code))}</td><td${bs}>${esc(x.b.name)}</td><td class="r b or">${pf(x.lim)}</td>${mc(x.m)}<td class="r b gy">${pf(x.sum)}</td></tr>`; }).join("")}
-    <tr class="gy b"><td colspan="4" class="r">รวม BZM ${esc(z.full)} (${z.rows.length} สาขา)</td><td class="r">${pf(z.lim)}</td>${mc(z.t,"b")}<td class="r">${pf(z.tot)}</td></tr></tbody></table></div>`).join("");
+    ${rows.map((x,i)=>{ const bs=brStyle(String(x.b.code)); return `<tr><td class="c"${bs}>${start+i+1}</td><td class="c"${bs}>${esc(z.short)}</td><td class="c"${bs}>${esc(String(x.b.code))}</td><td${bs}>${esc(x.b.name)}</td><td class="r b or">${pf(x.lim)}</td>${mc(x.m)}<td class="r b gy">${pf(x.sum)}</td></tr>`; }).join("")}
+    ${end?`<tr class="gy b"><td colspan="4" class="r">รวม BZM ${esc(z.full)} (${z.rows.length} สาขา)</td><td class="r">${pf(z.lim)}</td>${mc(z.t,"b")}<td class="r">${pf(z.tot)}</td></tr>`:""}</tbody></table></div>`).join("");
   const grand=`<div class="blk"><table class="mt">${cg}<tbody><tr class="or b" style="font-size:10pt"><td colspan="4" class="r">รวมทุก BZM (${D.nBr} สาขา)</td><td class="r">${pf(D.limTot)}</td>${mc(D.colTot,"b")}<td class="r">${pf(D.colTot.reduce((a,b)=>a+b,0))}</td></tr></tbody></table><div class="foot">${esc(D.foot)}</div></div>`;
-  return `<!doctype html><html><head><meta charset="utf-8"><title>สรุปเบิกตาม-BZM-${D.be}</title><link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap" rel="stylesheet"><style>${PDF_CSS}</style></head><body>${blocks}${grand}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>สรุปเบิกตาม-BZM-${D.be}</title><link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap" rel="stylesheet"><style>${PDF_CSS}</style></head><body>${blocks}${!pg||pg.last?grand:""}</body></html>`;
 }
-function rptMonthHtml(D){
+function rptMonthHtml(D,pg){
+  const rows=pg?pg.rows:D.rows, last=!pg||pg.last, pno=pg&&pg.n>1?` · หน้า ${pg.i}/${pg.n}`:"";
   const cg=`<colgroup><col style="width:3.4%"><col style="width:8.6%"><col style="width:6.4%"><col style="width:4.4%"><col style="width:16%"><col style="width:7.6%"><col style="width:16%"><col style="width:18.4%"><col style="width:9.2%"><col style="width:9%"></colgroup>`;
   return `<!doctype html><html><head><meta charset="utf-8"><title>สรุปเบิกตามเดือน-${String(D.mo).padStart(2,"0")}-${String(D.be%100).padStart(2,"0")}</title><link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap" rel="stylesheet"><style>${PDF_CSS}@page{size:A4 portrait;margin:8mm}td,th{font-size:7pt;padding:2pt 2.5pt;white-space:nowrap;text-overflow:clip;border:1.1pt solid #000}th{font-size:6.8pt}table{border:2.2pt solid #000}h1{font-size:13pt}</style></head><body>
-    <h1 style="text-align:left">${esc(D.title)}</h1><table>${cg}<thead><tr><th>NO.</th><th></th><th>BZM</th><th colspan="2">สาขา</th><th>รหัสพนักงาน</th><th>ชื่อ - สกุล</th><th>ตำแหน่ง</th><th>จำนวนเงิน เบิก</th><th>วงเงินของสาขา</th></tr></thead><tbody>
-    ${D.rows.map(x=>{ const bs=brStyle(String(x.code)); return `<tr><td class="c"${bs}>${x.no}</td><td class="c" style="font-size:7pt;font-style:italic${bs?';background:'+bs.slice(8,-1):''}">${esc(x.brand)}</td><td class="c"${bs}>${esc(x.bzm)}</td><td class="c"${bs}>${esc(x.code)}</td><td${bs}>${esc(x.name)}</td><td class="c">${esc(x.emp)}</td><td>${esc(x.pname)}</td><td class="c">${esc(x.pos)}</td><td class="r b">${x.real==null?"":pf(x.real)}</td><td class="r">${pf(x.lim)}</td></tr>`; }).join("")}
-    <tr class="or b"><td colspan="8" class="r">รวม ${D.rows.length} สาขา · ส่งเบิกแล้ว ${D.nSent} สาขา</td><td class="r">${pf(D.tReal)}</td><td class="r">${pf(D.tLim)}</td></tr></tbody></table><div class="foot">${esc(D.foot)}</div></body></html>`;
+    <h1 style="text-align:left">${esc(D.title)}${pno}</h1><table>${cg}<thead><tr><th>NO.</th><th></th><th>BZM</th><th colspan="2">สาขา</th><th>รหัสพนักงาน</th><th>ชื่อ - สกุล</th><th>ตำแหน่ง</th><th>จำนวนเงิน เบิก</th><th>วงเงินของสาขา</th></tr></thead><tbody>
+    ${rows.map(x=>{ const bs=brStyle(String(x.code)); return `<tr><td class="c"${bs}>${x.no}</td><td class="c" style="font-size:7pt;font-style:italic${bs?';background:'+bs.slice(8,-1):''}">${esc(x.brand)}</td><td class="c"${bs}>${esc(x.bzm)}</td><td class="c"${bs}>${esc(x.code)}</td><td${bs}>${esc(x.name)}</td><td class="c">${esc(x.emp)}</td><td>${esc(x.pname)}</td><td class="c">${esc(x.pos)}</td><td class="r b">${x.real==null?"":pf(x.real)}</td><td class="r">${pf(x.lim)}</td></tr>`; }).join("")}
+    ${last?`<tr class="or b"><td colspan="8" class="r">รวม ${D.rows.length} สาขา · ส่งเบิกแล้ว ${D.nSent} สาขา</td><td class="r">${pf(D.tReal)}</td><td class="r">${pf(D.tLim)}</td></tr>`:""}</tbody></table>${last?`<div class="foot">${esc(D.foot)}</div>`:""}</body></html>`;
 }
 function printHtml(html){
   const old=document.getElementById("rptFrame"); if(old) old.remove();
@@ -2561,7 +2578,7 @@ function htmlToPng(html,name,widthPx){
       }).then(c=>c.toBlob(b=>{
         if(!b) return done(new Error("สร้างไฟล์ภาพไม่สำเร็จ"));
         const a=document.createElement("a"); a.href=URL.createObjectURL(b); a.download=name;
-        document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},800);
+        document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1500);
         done(null,name);
       },"image/png")).catch(e=>done(e instanceof Error?e:new Error("สร้างไฟล์ภาพไม่สำเร็จ")));
     };
@@ -2587,6 +2604,7 @@ function openReportExport(pref,opt){
       `<select id="xr" style="min-width:200px">${rids.map(id=>`<option value="${id}" ${id===rid0?"selected":""}>รอบ ${esc(roundLabel(id))}</option>`).join("")}</select>`)
     +`<div class="f2"><div class="field" style="margin-top:6px"><label>นับยอดเบิก</label><select id="xb"><option value="ok">เฉพาะที่ทำเบิกแล้ว</option><option value="all">รวมรอทำเบิก</option></select></div>
       <div class="field" style="margin-top:6px"><label>รูปแบบไฟล์</label><select id="xf"><option value="xlsx">Excel (.xlsx)</option><option value="pdf">PDF (พิมพ์ A4 แนวนอน)</option><option value="png">รูปภาพ (.png) ส่งต่อใน LINE ได้</option></select></div></div>
+      <div class="field" id="xperw" style="margin-top:6px;display:none"><label>แถวต่อภาพ</label><input id="xper" type="number" inputmode="numeric" min="5" max="200" step="1" value="35" style="max-width:140px"></div>
       <div class="muted" id="xhint" style="font-size:12.5px;margin-top:6px"></div>`;
   /* เดือนก่อนหน้าที่ยังไม่มียอดเลย (เช่น ก่อนเริ่มใช้ระบบ) → ชวนนำเข้าประวัติจากไฟล์ Excel ได้จากตรงนี้ */
   if(can("manage-payees")){
@@ -2600,7 +2618,8 @@ function openReportExport(pref,opt){
       f.insertBefore(box,f.firstChild);
     }
   }
-  const hint=()=>{ const v=$("#xf",f).value; $("#xhint",f).textContent=v==="pdf"?"PDF: จะเปิดหน้าต่างพิมพ์ ให้เลือกเครื่องพิมพ์เป็น “บันทึกเป็น PDF” (Save as PDF)":v==="png"?"รูปภาพ: ได้ไฟล์ .png 1 ไฟล์ ทั้งรายงานในภาพเดียว":""; };
+  const hint=()=>{ const v=$("#xf",f).value; $("#xhint",f).textContent=v==="pdf"?"PDF: จะเปิดหน้าต่างพิมพ์ ให้เลือกเครื่องพิมพ์เป็น “บันทึกเป็น PDF” (Save as PDF)":v==="png"?"รูปภาพ: แบ่งเป็นภาพละไม่เกินจำนวนแถวที่กำหนด ทุกภาพมีหัวตารางและเลขหน้า แถวรวมอยู่ภาพสุดท้าย · ถ้าเบราว์เซอร์ถามเรื่องดาวน์โหลดหลายไฟล์ ให้กดอนุญาต":"";
+    $("#xperw",f).style.display=v==="png"?"":"none"; };
   f.querySelectorAll("input[name=xk]").forEach(i=>i.onchange=()=>{ kind=i.value; f.querySelectorAll(".xrp").forEach(l=>{ const on=l.dataset.k===kind; l.style.borderColor=on?"#ff6b1a":"#e6e8ec"; l.style.background=on?"#fff8f2":"#fff"; }); });
   f.querySelectorAll("#xy,#xr").forEach(s=>s.addEventListener("focus",()=>{ const k=s.id==="xy"?"bzm":"month"; kind=k; const i=f.querySelector("input[value="+k+"]"); i.checked=true; i.onchange(); }));
   $("#xf",f).onchange=hint; hint();
@@ -2611,9 +2630,16 @@ function openReportExport(pref,opt){
     if(fmt==="pdf"){ printHtml(kind==="bzm"?rptBzmHtml(D):rptMonthHtml(D)); toast("เปิดหน้าต่างพิมพ์ — เลือก “บันทึกเป็น PDF”"); return; }
     if(fmt==="png"){
       const nm=kind==="bzm"?"สรุปเบิกตาม-BZM-"+D.be+".png":"สรุปเบิกตามเดือน-"+String(D.mo).padStart(2,"0")+"-"+String(D.be%100).padStart(2,"0")+".png";
-      toast("กำลังสร้างไฟล์ภาพ…");
-      await htmlToPng(kind==="bzm"?rptBzmHtml(D):rptMonthHtml(D),nm,kind==="bzm"?1600:1150);
-      toast("ส่งออก "+nm+" แล้ว"); return;
+      const per=Math.round(Number($("#xper",f).value));
+      if(!(per>=5&&per<=200)) throw new Error("แถวต่อภาพต้องอยู่ระหว่าง 5 ถึง 200");
+      const pages=kind==="bzm"?rptBzmPages(D,per):rptMonthPages(D,per), n=pages.length;
+      for(let i=0;i<n;i++){
+        toast("กำลังสร้างไฟล์ภาพ "+(i+1)+"/"+n+"…");
+        const pg=kind==="bzm"?{parts:pages[i],i:i+1,n,last:i===n-1}:{rows:pages[i],i:i+1,n,last:i===n-1};
+        await htmlToPng(kind==="bzm"?rptBzmHtml(D,pg):rptMonthHtml(D,pg),n>1?nm.replace(/\.png$/,"-หน้า"+(i+1)+"จาก"+n+".png"):nm,kind==="bzm"?1600:1150);
+        if(i<n-1) await new Promise(r=>setTimeout(r,400));
+      }
+      toast("ส่งออกรูปภาพ "+n+" ไฟล์แล้ว"); return;
     }
     const ExcelJS=await loadExcelJs(), out=kind==="bzm"?rptBzmXlsx(ExcelJS,D):rptMonthXlsx(ExcelJS,D);
     const buf=await out.wb.xlsx.writeBuffer();
