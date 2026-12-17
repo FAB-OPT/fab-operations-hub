@@ -2741,7 +2741,8 @@ function printHtml(html){
    วาดในกรอบซ่อนนอกจอ (ฟอนต์และสีเหมือน PDF) ด้วย html2canvas · ตัวหนังสือใหญ่กว่า PDF ให้อ่านบนมือถือได้
    ความคมชัด 2 เท่า แต่ลดลงเองถ้าภาพใหญ่เกินที่มือถือรับได้ (~16 ล้านพิกเซล) */
 const IMG_CSS=`body{background:#fff;padding:28px 32px}td,th{font-size:12.5px!important;padding:4px 5px!important}.mt th{font-size:11.5px!important}h1{font-size:20px!important}.hd{font-size:17px!important}.foot{font-size:12px!important}`;
-function htmlToPng(html,name,widthPx){
+/* a4 = วางหน้ารายงานบนกรอบสัดส่วน A4 แนวตั้ง (ชิดบน กึ่งกลาง พื้นขาว) พิมพ์แล้วเต็มหน้าพอดี ไม่ถูกบีบ */
+function htmlToPng(html,name,widthPx,a4){
   return new Promise((ok,no)=>{
     const old=document.getElementById("rptImgFrame"); if(old) old.remove();
     const fr=document.createElement("iframe"); fr.id="rptImgFrame"; fr.setAttribute("aria-hidden","true");
@@ -2755,10 +2756,17 @@ function htmlToPng(html,name,widthPx){
     s.onload=()=>{
       const fonts=(d.fonts&&d.fonts.ready)?d.fonts.ready:Promise.resolve();
       Promise.race([fonts,new Promise(r=>setTimeout(r,3000))]).then(()=>{
-        const W=d.documentElement.scrollWidth, H=d.documentElement.scrollHeight;
+        let W=d.documentElement.scrollWidth, H=d.documentElement.scrollHeight;
+        /* A4: หน้าเต็มแถว (เช่น 35 แถว) ยังสั้นกว่ากระดาษ → ยืดความสูงแถวให้ตารางเต็มหน้า · หน้าสุดท้ายแถวน้อยยืดได้ไม่เกินแถวละ 22px */
+        if(a4&&H<W*Math.SQRT2){ const n=d.querySelectorAll("tr").length;
+          if(n){ const add=Math.min(22,(W*Math.SQRT2-H-24)/n); if(add>1){ const st=d.createElement("style"); st.textContent="td,th{padding-top:"+(4+add/2).toFixed(1)+"px!important;padding-bottom:"+(4+add/2).toFixed(1)+"px!important}"; d.head.appendChild(st);
+            W=d.documentElement.scrollWidth; H=d.documentElement.scrollHeight; } } }
         fr.style.height=H+"px";
         const scale=Math.max(1,Math.min(2,Math.sqrt(16e6/(W*H))));
         return w.html2canvas(d.documentElement,{scale,backgroundColor:"#ffffff",width:W,height:H,windowWidth:W,windowHeight:H,logging:false});
+      }).then(c=>{ if(!a4) return c;
+        const ow=Math.max(c.width,Math.ceil(c.height/Math.SQRT2)), oh=Math.round(ow*Math.SQRT2), o=document.createElement("canvas");
+        o.width=ow; o.height=oh; const x=o.getContext("2d"); x.fillStyle="#ffffff"; x.fillRect(0,0,ow,oh); x.drawImage(c,Math.round((ow-c.width)/2),0); return o;
       }).then(c=>c.toBlob(b=>{
         if(!b) return done(new Error("สร้างไฟล์ภาพไม่สำเร็จ"));
         const a=document.createElement("a"); a.href=URL.createObjectURL(b); a.download=name;
@@ -2820,7 +2828,7 @@ function openReportExport(pref,opt){
       for(let i=0;i<n;i++){
         toast("กำลังสร้างไฟล์ภาพ "+(i+1)+"/"+n+"…");
         const pg=kind==="bzm"?{parts:pages[i],i:i+1,n,last:i===n-1}:{rows:pages[i],i:i+1,n,last:i===n-1};
-        await htmlToPng(kind==="bzm"?rptBzmHtml(D,pg):rptMonthHtml(D,pg),n>1?nm.replace(/\.png$/,"-หน้า"+(i+1)+"จาก"+n+".png"):nm,kind==="bzm"?1600:1150);
+        await htmlToPng(kind==="bzm"?rptBzmHtml(D,pg):rptMonthHtml(D,pg),n>1?nm.replace(/\.png$/,"-หน้า"+(i+1)+"จาก"+n+".png"):nm,kind==="bzm"?1600:1150,kind==="month");
         if(i<n-1) await new Promise(r=>setTimeout(r,400));
       }
       toast("ส่งออกรูปภาพ "+n+" ไฟล์แล้ว"); return;
