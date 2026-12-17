@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="hub-mod.css?v=20261217a">
+<link rel="stylesheet" href="hub-mod.css?v=20261217b">
 <style>
 /* ระบบเบิกเงินประชุม — โครงแบบ "ตารางบัญชี" (เมนูซ้าย + ตาราง) ในสีส้มของฮับ
    ส่วนกลาง (ปุ่ม ช่องกรอก กล่องหน้าต่าง แจ้งเตือน) อยู่ที่ hub-mod.css
@@ -730,6 +730,14 @@ details.pw-hist>#phl{padding:6px 26px 20px}
 .aph .rcp{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .aph .rcp img{width:100%;height:auto;aspect-ratio:3/4;object-fit:cover;border-radius:18px;cursor:zoom-in;box-shadow:0 8px 22px rgba(20,24,40,.14)}
 .aph .rcp img:first-child{grid-column:1/-1;max-height:520px}
+.aibox{border-radius:14px;padding:12px 14px;margin-top:12px;border:1px solid var(--border);background:#f7f8fa}
+.aibox.ok{background:#f0fdf4;border-color:#bbf7d0}.aibox.warn{background:#fffbeb;border-color:#fde68a}.aibox.unk{background:#f3f4f6}
+.aibox .aih{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.aibox .aih small{color:var(--text3);font-size:12px}
+.aibox .ait{font-weight:700;font-size:15px;margin-top:6px;line-height:1.45}.aibox.ok .ait{color:#166534}.aibox.warn .ait{color:#92400e}
+.aibox .ail{font-size:13.5px;margin-top:4px;line-height:1.45;color:var(--text2,#374151);overflow-wrap:anywhere}
+.aibox .aibtn{margin-top:10px}
+.aib{display:inline-block;margin-left:6px;font-size:11.5px;font-weight:700;padding:2px 7px;border-radius:999px;vertical-align:middle;white-space:nowrap}
+.aib.ok{background:#dcfce7;color:#166534}.aib.warn{background:#fef3c7;color:#92400e}.aib.unk{background:#e5e7eb;color:#374151}
 .aph .zoomhint{font-size:12.5px;color:var(--text3);margin-top:10px}
 .abig{font-size:42px;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums;margin:4px 0 10px}
 .abox{border-top:1px solid #eceef2;margin-top:22px;padding-top:20px}
@@ -884,7 +892,7 @@ select,.tabs2 select,.main>.head select{padding-top:0!important;padding-bottom:6
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.53.0/dist/umd/supabase.js"></script>
 <script src="hub-sync.js?v=20261214a"></script>
-<script src="hub-docstore.js?v=20261217a"></script>
+<script src="hub-docstore.js?v=20261217b"></script>
 <script>
 "use strict";
 const {Hub, Cfg} = HubMod;
@@ -1033,10 +1041,71 @@ function newDocNo(){
 
 /* ───── รูป ───── */
 function zoom(src){ HubMod.zoomPhoto(src,"เอกสาร-"+Date.now().toString(36)+".jpg"); }   /* ขยาย + หมุน + ดาวน์โหลดตามที่หมุน */
+/* ═══ AI ตรวจใบเสร็จ: ผู้ดูแลกดเอง → Apps Script ส่งรูปให้ Claude อ่านยอดรวม → เทียบกับยอดขอเบิกที่นี่ ═══
+   ผลเก็บกับใบเบิก (aiCheck) เปิดดูครั้งหลังไม่ต้องตรวจซ้ำ · รูปเปลี่ยนหลังตรวจ = ขึ้นให้ตรวจใหม่ · AI แค่เตือน คนเป็นคนทำเบิก */
+const aiIdsOf=x=>(x.photos||[]).map(u=>{ const m=String(u||"").match(/[?&]id=([\w-]{10,120})/)||String(u||"").match(/\/d\/([\w-]{10,120})/); return m?m[1]:""; });
+const aiCan=()=>ME.role!=="branch"&&can("update-status");
+function aiVerdict(x,ac){
+  ac=ac||x.aiCheck; if(!ac) return null;
+  if((ac.ids||[]).join("|")!==aiIdsOf(x).join("|")) return {tone:"unk",badge:"AI ?",title:"รูปเปลี่ยนหลัง AI ตรวจ ให้ตรวจใหม่",lines:[],flags:[],sum:null};
+  const rs=ac.receipts||[], claimed=Number(x.claimedAmount)||Number(x.amount)||0, rid=roundIdOf(x);
+  const good=rs.filter(r=>r.is_receipt&&r.total!=null&&isFinite(r.total));
+  const sum=Math.round(good.reduce((a,r)=>a+Number(r.total),0)*100)/100;
+  const lines=[], flags=[], notes=[];
+  rs.forEach(r=>{ const n="รูปที่ "+r.image;
+    if(!r.is_receipt) flags.push(n+" ไม่ใช่ใบเสร็จ");
+    else if(r.total==null) flags.push(n+" อ่านยอดไม่ได้");
+    else { lines.push(n+": "+baht(r.total)+" บาท"+(r.shop?" · "+r.shop:"")+(r.date?" · "+thDate(r.date):""));
+      if(r.confidence==="low") flags.push(n+" อ่านไม่ชัด ให้ดูรูปเอง"); }
+    if(r.is_receipt&&r.date&&rid&&String(r.date).slice(0,7)!==rid) flags.push(n+" ลงวันที่ "+thDate(r.date)+" ไม่อยู่ในเดือนรอบ "+roundLabel(rid));
+    if(r.note) notes.push(n+": "+r.note); });
+  let tone="ok", badge="AI ✓", title;
+  if(!good.length){ tone="unk"; badge="AI ?"; title="AI อ่านยอดจากรูปไม่ได้ ให้ตรวจเอง"; }
+  else if(Math.abs(sum-claimed)<=1) title="ใบเสร็จรวม "+baht(sum)+" บาท ตรงกับยอดขอเบิก";
+  else if(sum<claimed){ tone="warn"; title="ใบเสร็จรวม "+baht(sum)+" บาท น้อยกว่ายอดขอเบิก "+baht(claimed)+" บาท (ขาด "+baht(claimed-sum)+")"; }
+  else title="ใบเสร็จรวม "+baht(sum)+" บาท มากกว่ายอดขอเบิก "+baht(claimed)+" บาท (เบิกไม่เกินใบเสร็จ)";
+  if(tone==="ok"&&flags.length) tone="warn";
+  if(tone==="warn") badge="AI ⚠";
+  return {tone,badge,title,lines,flags:flags.concat(notes),sum};
+}
+const aiBadge=x=>{ if(!aiCan()) return ""; const v=aiVerdict(x); return v?`<span class="aib ${v.tone}" title="${esc(v.title)}">${v.badge}</span>`:""; };
+async function aiRun(x){
+  const ids=aiIdsOf(x);
+  if(!ids.length||ids.some(i=>!i)) throw new Error("รูปของใบนี้ไม่ได้เก็บใน Drive ของระบบ ตรวจด้วย AI ไม่ได้");
+  if(ids.length>6) throw new Error("AI ตรวจได้ครั้งละไม่เกิน 6 รูป");
+  let res; try{ res=await S._post({type:"ai-check-receipt",ids}); }catch(e){ throw new Error("ต่อหลังบ้านไม่ได้ ลองใหม่อีกครั้ง"); }
+  if(!res||!res.ok){ const er=String(res&&res.error||"");
+    if(/unknown type/.test(er)) throw new Error("หลังบ้านยังไม่รองรับ AI ตรวจใบเสร็จ ให้ผู้ดูแลระบบ Deploy Apps Script รุ่นใหม่");
+    throw new Error((res&&res.message)||er||"AI ตรวจไม่สำเร็จ"); }
+  const ac={at:res.at||nowISO(),by:Hub.fullName(),ids,model:String(res.model||""),
+    receipts:(res.receipts||[]).slice(0,ids.length).map(r=>({image:+r.image||0,is_receipt:!!r.is_receipt,total:r.total==null||!isFinite(r.total)?null:Number(r.total),
+      date:r.date?String(r.date).slice(0,10):null,shop:r.shop?String(r.shop).slice(0,80):null,confidence:String(r.confidence||""),note:r.note?String(r.note).slice(0,160):""}))};
+  ac.sum=aiVerdict(x,ac).sum;
+  await S.update("claims",x.id,{aiCheck:ac});
+  return Object.assign({},S.get("claims",x.id)||x,{aiCheck:ac});
+}
+/* กล่องผล AI ในหน้ารายละเอียด (ปุ่มตรวจ / ตรวจอีกครั้ง) */
+function aiBoxRender(el,x,st){
+  st=st||{}; const v=st.err?null:aiVerdict(x), ac=x.aiCheck;
+  el.className="aibox "+(st.err?"warn":v?v.tone:"");
+  el.innerHTML=`<div class="aih"><b>🤖 AI ตรวจใบเสร็จ</b>${ac&&!st.busy&&!st.err?`<small>${esc(stamp(ac.at))}${ac.by?" · "+esc(ac.by):""}</small>`:""}</div>`
+    +(st.busy?`<div class="ail">AI กำลังอ่านใบเสร็จ ใช้เวลาประมาณ 10–30 วินาที…</div>`
+      :st.err?`<div class="ait">${esc(st.err)}</div>`
+      :v?`<div class="ait">${esc(v.title)}</div>${v.lines.concat(v.flags).map(l=>`<div class="ail">${esc(l)}</div>`).join("")}`
+      :`<div class="ail">ให้ AI อ่านยอดรวมจากรูปใบเสร็จ แล้วเทียบกับยอดที่สาขาขอเบิก · ผู้ดูแลยังเป็นคนตัดสินเอง</div>`)
+    +`<button type="button" class="btn ghost sm aibtn" ${st.busy?"disabled":""}>${st.busy?"กำลังตรวจ…":ac?"🤖 ตรวจอีกครั้ง":"🤖 ให้ AI ตรวจใบเสร็จ"}</button>`;
+  el.querySelector(".aibtn").onclick=async()=>{ aiBoxRender(el,x,{busy:true}); try{ x=await aiRun(x); aiBoxRender(el,x); }catch(e){ aiBoxRender(el,x,{err:e.message}); } };
+}
 /* ขยายรูปใบเสร็จของใบเบิก: เลื่อนดูทุกรูป · ซูม · ผู้ดูแลกดทำเบิกได้จากหน้าต่างรูปเลย
    list = ลิงก์รูปที่เห็นอยู่ (รูปที่หมุนแล้วในกล่องรายละเอียด) · after = ทำหลังทำเบิกสำเร็จ (เช่น ปิดกล่องรายละเอียด) */
 function zoomClaim(x,k,list,after){
   const photos=(list&&list.length?list:x.photos)||[], st=statusOf(x), base=x.docNo||x.id, acts=[];
+  const v0=aiCan()?aiVerdict(x):null;
+  const noteOf=v=>({text:v.title+(v.flags.length?" · "+v.flags.join(" · "):""),tone:v.tone});
+  if(aiCan()) acts.push({kind:"ai",text:"🤖 AI ตรวจ",title:"ให้ AI อ่านยอดรวมจากใบเสร็จแล้วเทียบกับยอดขอเบิก",onClick:async(b,close,ui)=>{
+    b.disabled=true; b.textContent="AI กำลังอ่าน…"; ui.setNote("AI กำลังอ่านใบเสร็จ ใช้เวลาประมาณ 10–30 วินาที…","unk");
+    try{ x=await aiRun(x); ui.setNote(noteOf(aiVerdict(x)).text,aiVerdict(x).tone); }catch(err){ ui.setNote(err.message,"warn"); }
+    b.disabled=false; b.textContent="🤖 AI ตรวจ"; }});
   if(ME.role!=="branch"&&can("update-status")){
     if(st==="อนุมัติ") acts.push({kind:"done",text:"✓ ทำเบิกแล้ว"+(x.statusBy?" · "+x.statusBy:"")});
     else if(st==="ไม่อนุมัติ") acts.push({kind:"done",text:"ส่งกลับ (ไม่อนุมัติ) แล้ว"});
@@ -1047,7 +1116,7 @@ function zoomClaim(x,k,list,after){
     }});
   }
   HubMod.zoomPhoto(photos[k],base+"-"+(k+1)+".jpg",{list:photos,index:k,nameOf:i=>base+"-"+(i+1)+".jpg",
-    caption:Branches.label(x.branchCode,x.branchName)+" · "+base+" · "+baht(x.amount)+" บาท",actions:acts});
+    caption:Branches.label(x.branchCode,x.branchName)+" · "+base+" · "+baht(x.amount)+" บาท",actions:acts,note:v0?noteOf(v0):null});
 }
 function photoStrip(urls,x){
   const ph=document.createElement("div"); ph.className="photos";
@@ -1611,7 +1680,7 @@ function slip(x,admin,compact){
     const meta=admin?esc(x.claimantName||"-")+" · "+esc(stamp(x.submittedAt))+" · ใบเสร็จ "+(x.photos||[]).length+" รูป"
       :"ส่ง "+esc(thDate(x.submittedAt)||stamp(x.submittedAt))+" · "+esc(x.claimantName||"-");
     s.classList.add("cd2");
-    s.innerHTML=`<div class="top"><div style="min-width:0;font-size:16px;font-weight:700">${manage?`<input type="checkbox" data-sel="${esc(x.id)}" ${SEL.has(x.id)?"checked":""} style="width:auto;height:auto;margin-right:8px">`:""}${title}</div>${pill(st)}</div>
+    s.innerHTML=`<div class="top"><div style="min-width:0;font-size:16px;font-weight:700">${manage?`<input type="checkbox" data-sel="${esc(x.id)}" ${SEL.has(x.id)?"checked":""} style="width:auto;height:auto;margin-right:8px">`:""}${title}</div><span>${pill(st)}${admin?aiBadge(x):""}</span></div>
       <div style="margin-top:8px">${amt}</div><div class="muted" style="font-size:13px;margin-top:6px">${meta}</div>
       ${st==="ไม่อนุมัติ"&&x.reason?`<div style="color:var(--red-ink);font-size:13px;margin-top:6px">เหตุผล: ${esc(x.reason)}</div>`:""}`;
     if(manage){
@@ -1809,7 +1878,7 @@ function detail(x){
         ${rej&&x.reason?`<div><span>เหตุผลที่ไม่อนุมัติ</span><b style="color:#b42318">${esc(x.reason)}</b></div>`:""}
         ${editsOf(x).length?`<div><span>ประวัติแก้ยอดเบิก</span><b style="font-weight:600">${editsOf(x).map(e=>esc(stamp(e.at))+" · "+esc(e.by||"-")+": "+baht(e.from)+" → "+baht(e.to)+" บาท ("+esc(e.reason||"-")+")").join("<br>")}</b></div>`:""}
       </div>
-      <div class="dact" id="adAct"></div></div>
+      <div class="dact" id="adAct"></div><div id="adAi"></div></div>
     <div class="dmr" style="background:#f4f5f8;border-radius:16px;padding:16px"><div class="dmh" style="margin-bottom:12px"><h3 style="font-size:16px">เอกสารแนบ</h3><span class="cnt">${photos.length} ไฟล์</span></div>
       <div class="adpics" id="adPics">${photos.length?"":'<div class="muted" style="padding:30px 0;text-align:center">ไม่มีรูปแนบ</div>'}</div></div></div>`;
   let box;
@@ -1831,6 +1900,7 @@ function detail(x){
     if(ok||rej) mk("ส่งแล้ว","ยกเลิกผล","ghost");
     else mk("อนุมัติ","ทำเบิก","yes");
   }
+  if(aiCan()&&photos.length) aiBoxRender($("#adAi",d),x);
   if(can("edit-amount")){ const eb=Object.assign(document.createElement("button"),{className:"ab ghost",textContent:"✏️ แก้ไขยอดเบิก"}); eb.style.margin="0"; eb.onclick=()=>adminEditAmount(x,()=>{ if(box) box.remove(); }); act.appendChild(eb); }
   box=modal("รายละเอียดเอกสาร",d,null);
   const mb=box.querySelector(".modal"); if(mb) mb.style.maxWidth="980px";
@@ -2078,7 +2148,7 @@ function tableHtml(list,manage){
       <td style="white-space:nowrap">${esc(stamp(c.submittedAt))}</td>
       <td><b style="font-size:16px">${baht(c.amount)} บาท</b><small>วงเงิน ${lim?baht(lim):"—"}</small>${editsOf(c).length?`<small style="color:#c2570a" title="${esc(editsOf(c)[editsOf(c).length-1].reason||"")}">แก้ยอดจาก ${baht(editsOf(c)[0].from)}</small>`:""}</td>
       <td class="c"><b>${(c.photos||[]).length}</b> รูป</td>
-      <td data-st-cell="${esc(c.id)}">${pill(st)}</td>
+      <td data-st-cell="${esc(c.id)}">${pill(st)}${aiBadge(c)}</td>
       <td style="white-space:nowrap"><button class="ab ghost view" data-open="${esc(c.id)}">${mi("eye",18)} ดูรายละเอียด</button>${(manage||del||can("edit-amount"))?`<button class="ab ghost ico" data-menu="${esc(c.id)}" title="เพิ่มเติม" aria-label="เพิ่มเติม">⋯</button>`:""}</td>
     </tr>`;}).join("")}</tbody></table></div>`;
 }

@@ -15,7 +15,7 @@
    บัมพ์ทุกครั้งที่แก้ไฟล์นี้ · ถ้าหน้าเว็บเห็นเลขเก่ากว่าที่คาด จะเตือนให้ deploy ใหม่ */
 // บัมพ์เลขนี้ทุกครั้งที่แก้ไฟล์นี้ แล้วเช็คหลัง deploy ด้วย ?action=counts
 // (ถ้า counts คืนรายชื่อใบรับรองแทนตัวเลข = ยังเป็นตัวเก่าอยู่ ยังไม่ได้ deploy)
-var BACKEND_VERSION = '2026-12-15a';
+var BACKEND_VERSION = '2026-12-17a';
 
 var CACHE_SEC = 300;
 // 'round' = รุ่นที่ ณ ตอนส่งรายชื่อ (snapshot) — กันตารางอบรมเปลี่ยนแล้วรายชื่อเก่าย้ายรุ่นตาม
@@ -83,6 +83,7 @@ function doPost(e) {
     if (data.type === 'ko-mail')            return jsonOut(sendKitchenOrderMail_(data));
     if (data.type === 'clear-cache')        return jsonOut(clearAllCacheReturn());
     if (data.type === 'ocr-image')          return ocrImage(data.imageBase64, data.filename, data.mimeType);
+    if (data.type === 'ai-check-receipt')   return jsonOut(aiCheckReceipt(data.app, data.ids));
     return jsonOut({ ok: false, error: 'unknown type: ' + data.type });
   } catch (err) {
     return jsonOut({ ok: false, error: String(err) });
@@ -1495,6 +1496,136 @@ function getModFile(app, id) {
     return { ok: true, mime: mime, base64: Utilities.base64Encode(blob.getBytes()) };
   } catch (err) {
     return { ok: false, error: 'not found' };
+  }
+}
+
+/* =======================================================================
+   AI อ่านใบเสร็จ (ระบบเบิกเงินประชุมร้าน · ผู้ดูแลกด "ให้ AI ตรวจ" ตอนทำเบิก)
+   · รับรหัสไฟล์รูปใน Drive (สูงสุด 6 รูป) · เปิดได้เฉพาะรูปในโฟลเดอร์ของระบบเบิกเงิน
+   · ส่งให้ Claude อ่าน: ยอดรวมสุทธิ วันที่ ชื่อร้าน ต่อรูป → ฝั่งเว็บรวมยอดแล้วเทียบกับยอดขอเบิกเอง
+   · ผลของรูปชุดเดิมเก็บแคช 6 ชม. (กดซ้ำไม่เสียเงินซ้ำ) · จำกัดวันละ AI_RECEIPT_DAILY_CAP ครั้ง
+   · ต้องตั้ง Script Properties: ANTHROPIC_API_KEY (ห้ามใส่ key ในโค้ด เพราะ repo เป็นสาธารณะ)
+   ======================================================================= */
+var AI_RECEIPT_MODEL = 'claude-opus-5-5';
+var AI_RECEIPT_DAILY_CAP = 300;
+var AI_RECEIPT_MAX_IMAGES = 6;
+var AI_RECEIPT_SYSTEM = [
+  'You read photos of receipts submitted by restaurant branches in Thailand to claim money spent on food for staff meetings.',
+  'For each image, in the order given, report:',
+  '- is_receipt: true if the image is a receipt, tax invoice or bill that shows an amount paid; false for anything else.',
+  '- total: the final amount actually paid on that receipt, in Thai baht, as a number. Use the grand total line (for example รวมทั้งสิ้น, ยอดสุทธิ, รวมเงิน, ยอดชำระ, Total, Grand Total, Net). Do not report a subtotal before VAT or discount, the VAT line, the cash handed over, or the change. If the total cannot be read with reasonable certainty, use null.',
+  '- date: the receipt date as YYYY-MM-DD in the Gregorian calendar. Thai receipts often use the Buddhist year (2569 = 2026, 69 = 2026); convert it. Use null if there is no readable date.',
+  '- shop: the shop or company name as printed, or null.',
+  '- confidence: high when the total is printed clearly, medium when part of it is hard to read, low when you are guessing.',
+  '- note: one short sentence in Thai about anything the reviewer should check (handwritten amount, crossed-out numbers, cut-off photo, same receipt photographed twice). Empty string when there is nothing to add.',
+  'If two images show the same receipt, report both and say so in the note of the second one.'
+].join('\n');
+var AI_RECEIPT_SCHEMA = {
+  type: 'object',
+  properties: {
+    receipts: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          image: { type: 'integer' },
+          is_receipt: { type: 'boolean' },
+          total: { anyOf: [{ type: 'number' }, { type: 'null' }] },
+          date: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+          shop: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+          confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
+          note: { type: 'string' }
+        },
+        required: ['image', 'is_receipt', 'total', 'date', 'shop', 'confidence', 'note'],
+        additionalProperties: false
+      }
+    }
+  },
+  required: ['receipts'],
+  additionalProperties: false
+};
+
+function aiCheckReceipt(app, ids) {
+  try {
+    if (app !== 'mx') return { ok: false, error: 'unknown app' };
+    var a = _modApp(app);
+    if (!Array.isArray(ids) || !ids.length) return { ok: false, error: 'ไม่มีรูปให้ตรวจ' };
+    if (ids.length > AI_RECEIPT_MAX_IMAGES) return { ok: false, error: 'ตรวจได้ครั้งละไม่เกิน ' + AI_RECEIPT_MAX_IMAGES + ' รูป' };
+    for (var i = 0; i < ids.length; i++) {
+      if (!/^[A-Za-z0-9_\-]{10,120}$/.test(String(ids[i] || ''))) return { ok: false, error: 'invalid id' };
+    }
+    var key = PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY');
+    if (!key) return { ok: false, error: 'no-key', message: 'ยังไม่ได้ตั้ง ANTHROPIC_API_KEY ใน Script Properties ของ Apps Script' };
+
+    var cache = CacheService.getScriptCache();
+    var ck = 'airc_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, ids.join('|'))).slice(0, 40);
+    var hit = cache.get(ck);
+    if (hit) { var o = JSON.parse(hit); o.cached = true; return o; }
+
+    /* เพดานรายวัน: กันมีคนยิงปลายทางนี้รัว ๆ จนเครดิตหมด */
+    var day = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyyMMdd');
+    var lock = LockService.getScriptLock();
+    lock.waitLock(10000);
+    var props = PropertiesService.getScriptProperties(), used;
+    try {
+      used = Number(props.getProperty('AI_RECEIPT_COUNT_' + day) || 0);
+      if (used >= AI_RECEIPT_DAILY_CAP) return { ok: false, error: 'daily-cap', message: 'วันนี้ใช้ AI ตรวจครบ ' + AI_RECEIPT_DAILY_CAP + ' ครั้งแล้ว ลองใหม่พรุ่งนี้' };
+      props.setProperty('AI_RECEIPT_COUNT_' + day, String(used + 1));
+    } finally { lock.releaseLock(); }
+
+    var content = [];
+    for (var k = 0; k < ids.length; k++) {
+      var file;
+      try { file = DriveApp.getFileById(ids[k]); } catch (e) { return { ok: false, error: 'not found', message: 'เปิดรูปที่ ' + (k + 1) + ' ไม่ได้' }; }
+      var inFolder = false, ps = file.getParents();
+      while (ps.hasNext()) { if (ps.next().getName() === a.folder) { inFolder = true; break; } }
+      if (!inFolder) return { ok: false, error: 'not found', message: 'รูปที่ ' + (k + 1) + ' ไม่ใช่รูปของระบบเบิกเงิน' };
+      var blob = file.getBlob(), mime = blob.getContentType();
+      if (['image/jpeg', 'image/png', 'image/webp', 'image/gif'].indexOf(mime) < 0) return { ok: false, error: 'not an image', message: 'ไฟล์ที่ ' + (k + 1) + ' ไม่ใช่รูปภาพ' };
+      content.push({ type: 'text', text: 'Image ' + (k + 1) + ':' });
+      content.push({ type: 'image', source: { type: 'base64', media_type: mime, data: Utilities.base64Encode(blob.getBytes()) } });
+    }
+    content.push({ type: 'text', text: 'Read every image above and report one entry per image, image numbers starting at 1.' });
+
+    var res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: {
+        'x-api-key': key,
+        'anthropic-version': '2026-10-21',
+        'anthropic-beta': 'server-side-fallback-2026-07-01'
+      },
+      payload: JSON.stringify({
+        model: AI_RECEIPT_MODEL,
+        max_tokens: 16000,
+        fallbacks: 'default',
+        system: AI_RECEIPT_SYSTEM,
+        output_config: { effort: 'medium', format: { type: 'json_schema', schema: AI_RECEIPT_SCHEMA } },
+        messages: [{ role: 'user', content: content }]
+      }),
+      muteHttpExceptions: true
+    });
+    var code = res.getResponseCode(), body = {};
+    try { body = JSON.parse(res.getContentText()); } catch (e) { body = {}; }
+    if (code !== 200) {
+      var em = (body && body.error && body.error.message) || ('HTTP ' + code);
+      return { ok: false, error: 'api', message: 'AI ตอบกลับผิดพลาด: ' + em };
+    }
+    if (body.stop_reason === 'refusal') return { ok: false, error: 'refusal', message: 'AI ไม่ตอบรายการนี้ ให้ตรวจเอง' };
+    if (body.stop_reason === 'max_tokens') return { ok: false, error: 'max_tokens', message: 'AI ตอบไม่จบ ลองใหม่อีกครั้ง' };
+    var text = '';
+    (body.content || []).forEach(function (b) { if (b && b.type === 'text') text += b.text; });
+    var parsed;
+    try { parsed = JSON.parse(text); } catch (e) { return { ok: false, error: 'parse', message: 'อ่านคำตอบของ AI ไม่ได้ ลองใหม่อีกครั้ง' }; }
+    var out = {
+      ok: true, model: body.model || AI_RECEIPT_MODEL, at: new Date().toISOString(),
+      receipts: (parsed.receipts || []).slice(0, ids.length),
+      usage: body.usage ? { input: body.usage.input_tokens || 0, output: body.usage.output_tokens || 0 } : null
+    };
+    try { cache.put(ck, JSON.stringify(out), 21600); } catch (e) {}
+    return out;
+  } catch (err) {
+    return { ok: false, error: String(err) };
   }
 }
 

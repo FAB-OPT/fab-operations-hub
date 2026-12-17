@@ -474,8 +474,9 @@
        list    = ลิงก์รูปทั้งชุด → มีปุ่ม ‹ › เลื่อนดูทีละรูป (ลูกศรซ้าย/ขวาบนคีย์บอร์ดก็ได้)
        index   = ลำดับรูปที่เปิดก่อน · nameOf(i) = ชื่อไฟล์ตอนดาวน์โหลดรูปที่ i
        caption = ข้อความหัวหน้าต่าง (เช่น สาขา · เลขที่ · ยอด)
-       actions = ปุ่มทำงานต่อจากหน้าต่างนี้เลย [{ text, title, kind:'ok'|'done', onClick(btn, close) }]
-                 kind 'done' = ป้ายบอกสถานะ ไม่ใช่ปุ่ม */
+       actions = ปุ่มทำงานต่อจากหน้าต่างนี้เลย [{ text, title, kind:'ok'|'ai'|'done', onClick(btn, close, ui) }]
+                 kind 'done' = ป้ายบอกสถานะ ไม่ใช่ปุ่ม · ui.setNote(text, tone) = เขียนบรรทัดใต้หัวหน้าต่าง
+       note    = บรรทัดใต้หัวหน้าต่างตอนเปิด { text, tone:'ok'|'warn'|'unk' } */
   function zoomPhoto(src, name, opts) {
     opts = opts || {};
     var list = (opts.list && opts.list.length) ? opts.list.slice() : [src];
@@ -534,6 +535,9 @@
     var head = document.createElement('div'); head.className = 'zhead';
     var cap = document.createElement('div'); cap.className = 'zcap'; cap.textContent = opts.caption || '';
     head.appendChild(cap); head.appendChild(mk('✕ ปิด', 'ปิด', close, 'zclose'));
+    var note = document.createElement('div'); note.className = 'znote';
+    var ui = { setNote: function (t, tone) { note.textContent = t || ''; note.className = 'znote' + (t ? ' on ' + (tone || 'unk') : ''); } };
+    if (opts.note && opts.note.text) ui.setNote(opts.note.text, opts.note.tone);
 
     /* แถบเครื่องมือ */
     var bar = document.createElement('div'); bar.className = 'zbar';
@@ -562,7 +566,7 @@
       var ag = document.createElement('div'); ag.className = 'zact';
       acts.forEach(function (a) {
         if (a.kind === 'done') { var sp = document.createElement('span'); sp.className = 'zdone'; sp.textContent = a.text; ag.appendChild(sp); return; }
-        ag.appendChild(mk(a.text, a.title || a.text, function (b) { a.onClick(b, close); }, 'zok'));
+        ag.appendChild(mk(a.text, a.title || a.text, function (b) { a.onClick(b, close, ui); }, a.kind === 'ai' ? 'zai' : 'zok'));
       });
       bar.appendChild(ag);
     }
@@ -611,10 +615,11 @@
 
     stage.onclick = function (e) { e.stopPropagation(); };
     head.onclick = function (e) { e.stopPropagation(); };
+    note.onclick = function (e) { e.stopPropagation(); };
     bar.onclick = function (e) { e.stopPropagation(); };
     m.onclick = close;   /* กดพื้นที่มืดรอบรูป = ปิด */
     stage.appendChild(im);
-    m.appendChild(head); m.appendChild(stage); m.appendChild(bar);
+    m.appendChild(head); m.appendChild(note); m.appendChild(stage); m.appendChild(bar);
     document.body.appendChild(m);
     document.addEventListener('keydown', onKey);
     show(idx);
