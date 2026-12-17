@@ -14,7 +14,8 @@ function _loadFhUser() {
       code: String(s.code || ''),
       name: s.name || '',
       nick: s.nick || '',
-      role: s.role || sessionStorage.getItem('fab_role') || ''
+      role: s.role || sessionStorage.getItem('fab_role') || '',
+      position: s.position || ''
     };
   } catch (e) {
     FH_USER = { code:'', name:'', nick:'', role: sessionStorage.getItem('fab_role') || '' };
@@ -74,6 +75,7 @@ function _normalizeFhPerms(p) {
       if (!src) return;
       out[a.id] = {
         roles: Array.isArray(src.roles) ? src.roles.slice() : a.roles.slice(),
+        b: src.b ? 1 : 0,
         allow: Array.isArray(src.allow) ? src.allow.map(String) : [],
         deny:  Array.isArray(src.deny)  ? src.deny.map(String)  : []
       };
@@ -97,7 +99,7 @@ function fhCan(actionId) {
   var code = String(FH_USER.code || '');
   if (code && p.deny.indexOf(code) >= 0) return false;    // ห้ามรายคน ชนะเสมอ
   if (code && p.allow.indexOf(code) >= 0) return true;    // อนุญาตรายคน แม้ตำแหน่งไม่ผ่าน
-  return p.roles.indexOf(FH_USER.role) >= 0;
+  return p.roles.indexOf(FH_USER.position === 'board' && p.b ? 'board' : FH_USER.role) >= 0;   // board: BOARD column once saved, else follows VP
 }
 
 /* ซ่อน/แสดงปุ่มตามสิทธิ์ — เรียกซ้ำได้ทุกครั้งที่เรนเดอร์ใหม่ */
@@ -295,7 +297,7 @@ function renderFhPermsEditor() {
       FH_USERS.forEach(function(u){
         var code = String(u.code || '');
         var mode = p.deny.indexOf(code) >= 0 ? 'deny' : (p.allow.indexOf(code) >= 0 ? 'allow' : 'default');
-        var byRole = p.roles.indexOf(u.role === 'board' ? 'vp' : u.role) >= 0;
+        var byRole = p.roles.indexOf(u.role === 'board' && !p.b ? 'vp' : u.role) >= 0;
         html += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;background:#fff;border:1px solid var(--border);border-radius:7px;">' +
           '<span style="font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(_fhUserLabel(u)) + '</span>' +
           '<span style="display:flex;gap:3px;flex-shrink:0;">' +
@@ -396,7 +398,7 @@ window.addEventListener('DOMContentLoaded', function() {
     // ยึด "ชื่อจริง" ให้ตรงมาตรฐานเดียวกับป็อปอัพต้อนรับของ HUB (user.name + role)
     // เดิมใช้ nick ก่อน → ระบบนี้ขึ้น "พี่กาย" ขณะที่ HUB/Checklist/Training ขึ้น "กันตภณ ลาภมงคลนาวิน"
     var adminName = (FH_USER.name || FH_USER.nick || 'Admin');
-    var roleLabel = FH_ROLE_LABEL[FH_USER.role] || FH_USER.role || 'Admin';
+    var roleLabel = FH_USER.position === 'board' ? 'BOARD' : (FH_ROLE_LABEL[FH_USER.role] || FH_USER.role || 'Admin');
     var roleEl = document.getElementById('admUserRole');
     if (roleEl) roleEl.innerHTML = '&nbsp;(' + escapeHtml(roleLabel) + ')';   // เดิมฮาร์ดโค้ด "(Admin)" ให้ทุกคน
     var nameEl = document.getElementById('admUserName');

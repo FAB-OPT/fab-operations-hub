@@ -556,6 +556,7 @@ const ME = (function(){
   const isBranch = role === 'branch';
   return {
     ok: !!code, code, name, nick: (s && s.nick) || '', role,
+    position: (s && s.position) || '',
     title: (s && s.title) || (isBranch ? 'สาขา' : role.toUpperCase()),
     branch: isBranch ? branch : ((s && s.branchName) || ''),
     brand: brandOfCode(code),
@@ -583,6 +584,8 @@ const OF_PERM_DEFAULTS = {
 let OF_PERMS = null;
 try{ OF_PERMS = JSON.parse(localStorage.getItem(OF_PERM_KEY) || 'null'); }catch(e){ OF_PERMS = null; }
 
+/* board signs in as vp: the BOARD column decides once saved (p.b), before that board follows VP */
+function _roleOk(p, role, pos) { return (p.roles || []).indexOf(pos === 'board' && p.b ? 'board' : role) >= 0; }
 function ofCan(action){
   if (!action) return true;
   if (!ME.ok) return false;
@@ -592,7 +595,7 @@ function ofCan(action){
   const code = String(ME.code || '');
   if (code && (p.deny  || []).includes(code)) return false;
   if (code && (p.allow || []).includes(code)) return true;
-  return (p.roles || []).includes(ME.role);
+  return _roleOk(p, ME.role, ME.position);
 }
 
 /* คืนค่าว่าสิทธิ์เปลี่ยนจากที่แคชไว้ไหม — เปลี่ยนแล้วต้องวาดแท็บใหม่

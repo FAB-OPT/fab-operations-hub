@@ -4672,7 +4672,7 @@ function saveFabSession(role, pin, branchCode, branchName) {
   } else {
     // Team Management: lookup จาก USERS database
     var user = findUserByCode(pin);
-    var roleTitle = { admin:'Admin', board:'บอร์ดบริหาร', coo:'COO', vp:'VP', bzm:'BZM', support:'Support' };
+    var roleTitle = { admin:'Admin', board:'BOARD', coo:'COO', vp:'VP', bzm:'BZM', support:'Support' };
     if (user) {
       session = {
         code: user.code,
@@ -7063,6 +7063,7 @@ function toggleBranchOpen(code) {
    รายการ action ต้องตรงกับที่ระบบนั้นนิยามไว้ (CK_ACTIONS ใน Checklist ฯลฯ) */
 var PERM_ROLES = [
   { v: 'admin',  label: 'Admin' },
+  { v: 'board',  label: 'BOARD' },
   { v: 'coo',    label: 'COO' },
   { v: 'vp',     label: 'VP' },
   { v: 'bzm',     label: 'BZM' },
@@ -7370,10 +7371,14 @@ function _permDefaults(sysKey) {
   sys.actions.forEach(function(a){
     o[a.id] = lv
       ? { roleLevels: Object.assign({}, a.roleLevels), userLevels: {} }
-      : { roles: a.roles.slice(), allow: [], deny: [] };
+      : { roles: _permWithBoard(a.roles), allow: [], deny: [], b: 1 };
   });
+  if (lv) Object.keys(o).forEach(function(k){ var rl = o[k].roleLevels; if (!('board' in rl)) rl.board = rl.vp || 'none'; });
   return o;
 }
+/* BOARD column: a setting saved before the column existed has no b flag, so board gets what VP gets.
+   The page shows that as ticked, and saving writes b = 1 so the board column decides from then on. */
+function _permWithBoard(roles) { var r = (roles || []).slice(); if (r.indexOf('vp') >= 0 && r.indexOf('board') < 0) r.push('board'); return r; }
 function _permNormalize(sysKey, src) {
   var out = _permDefaults(sysKey), sys = PERM_SYSTEMS[sysKey];
   if (src && typeof src === 'object' && sys) {
@@ -7382,14 +7387,15 @@ function _permNormalize(sysKey, src) {
       if (!x) return;
       if (_permMode(sysKey) === 'level') {
         out[a.id] = {
-          roleLevels: Object.assign({}, a.roleLevels, (x.roleLevels && typeof x.roleLevels === 'object') ? x.roleLevels : {}),
+          roleLevels: (function(rl){ if (!('board' in rl)) rl.board = rl.vp || 'none'; return rl; })(Object.assign({}, a.roleLevels, (x.roleLevels && typeof x.roleLevels === 'object') ? x.roleLevels : {})),
           userLevels: (x.userLevels && typeof x.userLevels === 'object') ? Object.assign({}, x.userLevels) : {}
         };
       } else {
         out[a.id] = {
-          roles: Array.isArray(x.roles) ? x.roles.slice() : a.roles.slice(),
+          roles: x.b ? (Array.isArray(x.roles) ? x.roles.slice() : a.roles.slice()) : _permWithBoard(Array.isArray(x.roles) ? x.roles : a.roles),
           allow: Array.isArray(x.allow) ? x.allow.map(String) : [],
-          deny:  Array.isArray(x.deny)  ? x.deny.map(String)  : []
+          deny:  Array.isArray(x.deny)  ? x.deny.map(String)  : [],
+          b: 1
         };
       }
     });
@@ -8139,10 +8145,10 @@ function _permFamOf(k) {
   return null;
 }
 var PERM_PRESETS = [
-  { k: 'all',  l: 'ทุกตำแหน่ง',     r: ['admin','coo','vp','bzm','support','branch'] },
-  { k: 'bzms', l: 'ถึง BZM + Support', r: ['admin','coo','vp','bzm','support'] },
-  { k: 'bzm',  l: 'ถึง BZM',        r: ['admin','coo','vp','bzm'] },
-  { k: 'exec', l: 'ผู้บริหาร',       r: ['admin','coo','vp'] },
+  { k: 'all',  l: 'ทุกตำแหน่ง',     r: ['admin','board','coo','vp','bzm','support','branch'] },
+  { k: 'bzms', l: 'ถึง BZM + Support', r: ['admin','board','coo','vp','bzm','support'] },
+  { k: 'bzm',  l: 'ถึง BZM',        r: ['admin','board','coo','vp','bzm'] },
+  { k: 'exec', l: 'ผู้บริหาร',       r: ['admin','board','coo','vp'] },
   { k: 'adms', l: 'Admin + Support', r: ['admin','support'] },
   { k: 'adm',  l: 'Admin เท่านั้น', r: ['admin'] }
 ];
@@ -8300,7 +8306,7 @@ function _pxOpts() {
    ซ้ายเลือกคน ขวาเปิด/ปิดสิทธิ์ของคนนั้น · ไม่ต้องรู้เรื่อง "ให้เห็น/ห้ามเห็น"
    สวิตช์ที่ต่างจากค่าตามตำแหน่ง = บันทึกเป็น allow (ให้พิเศษ) หรือ deny (ปิดพิเศษ) ให้เอง · สลับกลับ = ลบการยกเว้น */
 var _ppWork = {}, _ppSel = null, _ppFocus = null;
-function _ppRoleHas(act, role) { if (role === 'board') role = 'vp'; /* board signs in as vp everywhere */ var p = PERMS_ALL[_permSys][act.id] || {}; return (p.roles || []).indexOf(role) >= 0; }
+function _ppRoleHas(act, role) { var p = PERMS_ALL[_permSys][act.id] || {}; if (role === 'board' && !p.b) role = 'vp'; return (p.roles || []).indexOf(role) >= 0; }
 function _ppEff(u, act) {
   var ov = (_ppWork[String(u.code)] || {})[act.id];
   if (ov === 'deny') return false;
@@ -8424,7 +8430,7 @@ function openPermExcept(actId) {
   m.classList.add('show');
   _pxRender();
 }
-function _pxRoleLabel(r) { if (r === 'board') return 'บอร์ดบริหาร (สิทธิ์เท่า VP)'; var x = PERM_ROLES.filter(function(y){ return y.v === r; })[0]; return x ? x.label : (r || '—'); }
+function _pxRoleLabel(r) { var x = PERM_ROLES.filter(function(y){ return y.v === r; })[0]; return x ? x.label : (r || '—'); }
 function _pxRender() {
   var p = PERMS_ALL[_permSys][_pxAct], isLevel = _permMode(_permSys) === 'level', OPTS = _pxOpts();
   var legend = isLevel
@@ -8620,7 +8626,7 @@ function _viewAsPaint() {
   /* ชิปกรอง: ผู้ใช้ = ตำแหน่ง · สาขา = แบรนด์ */
   var chips = isBr
     ? [{ v:'', t:'ทุกแบรนด์' }].concat((BRAND_REGISTRY || []).map(function(b){ return { v: b.key, t: b.name || b.key }; }))
-    : [{ v:'', t:'ทุกตำแหน่ง' }, { v:'admin', t:'Admin' }, { v:'coo', t:'COO' }, { v:'vp', t:'VP' }, { v:'bzm', t:'BZM' }, { v:'support', t:'Support' }];
+    : [{ v:'', t:'ทุกตำแหน่ง' }, { v:'admin', t:'Admin' }, { v:'board', t:'BOARD' }, { v:'coo', t:'COO' }, { v:'vp', t:'VP' }, { v:'bzm', t:'BZM' }, { v:'support', t:'Support' }];
   if (_viewAsFilter) {
     list = list.filter(function(x){
       return isBr ? branchBrandKey(x.code) === _viewAsFilter : String(x.role || '') === _viewAsFilter;

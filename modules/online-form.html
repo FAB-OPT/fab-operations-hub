@@ -1139,6 +1139,7 @@ const ME = (function(){
     name: (s && s.name) || branch || '',
     nick: (s && s.nick) || '',
     sbrands: ((s && (Array.isArray(s.brands) && s.brands.length ? s.brands : [s.brand])) || []).filter(Boolean),
+    position: (s && s.position) || '',
     title: (s && s.title) || (isBranch ? 'สาขา' : role.toUpperCase()),
     branch: isBranch ? branch : ((s && s.branchName) || ''),
     brand: brandOfCode(code)
@@ -1159,6 +1160,8 @@ const OF_PERM_DEFAULTS = {
 let OF_PERMS = null;
 try{ OF_PERMS = JSON.parse(localStorage.getItem(OF_PERM_KEY) || 'null'); }catch(e){}
 
+/* board signs in as vp: the BOARD column decides once saved (p.b), before that board follows VP */
+function _roleOk(p, role, pos) { return (p.roles || []).indexOf(pos === 'board' && p.b ? 'board' : role) >= 0; }
 function ofCan(action){
   if (!action) return true;
   if (!ME.ok) return false;
@@ -1167,7 +1170,7 @@ function ofCan(action){
   const code = String(ME.code || '');
   if (code && (p.deny  || []).includes(code)) return false;
   if (code && (p.allow || []).includes(code)) return true;
-  return (p.roles || []).includes(ME.role);
+  return _roleOk(p, ME.role, ME.position);
 }
 async function ofLoadPerms(){
   try{
@@ -1347,7 +1350,7 @@ function sgCan(action){
   const code = String(ME.code || '');
   if (code && (p.deny  || []).includes(code)) return false;
   if (code && (p.allow || []).includes(code)) return true;
-  return (p.roles || []).includes(ME.role);
+  return _roleOk(p, ME.role, ME.position);
 }
 /* ใครเห็นชุดประเมิน — กติกาเดียวกับใน silver-gold.html */
 function sgVisible(f){
@@ -1418,7 +1421,7 @@ function ttCan(action){
   const code = String(ME.code || '');
   if (code && (p.deny  || []).includes(code)) return false;
   if (code && (p.allow || []).includes(code)) return true;
-  return (p.roles || []).includes(ME.role);
+  return _roleOk(p, ME.role, ME.position);
 }
 /* ── BZM เห็นการอบรมตามปุ่มแบรนด์ + เห็นรายชื่อเฉพาะสาขาในเขต (กติกาเดียวกับ training-test.html) ──
    ทะเบียนฮับเก็บชื่อเล่นเป็นอังกฤษ (P'Rut) แต่บัญชีเป็นไทย (พี่รุต) จึงเทียบผ่านตารางแปลง */

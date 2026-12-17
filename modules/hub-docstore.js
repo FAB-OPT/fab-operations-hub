@@ -85,6 +85,12 @@
     },
     isBranch: function () { var s = this.session(); return !!(s && s.role === 'branch'); },
     userRole: function () { var s = this.session(); return (s && s.role) || ''; },
+    /* real Hub position: board signs in with role 'vp' but position 'board' */
+    userPosition: function () { var s = this.session(); return (s && (s.position || s.role)) || ''; },
+    roleLabel: function () {
+      var p = this.userPosition();
+      return ({ admin: 'Admin', board: 'BOARD', coo: 'COO', vp: 'VP', bzm: 'BZM', support: 'Support', branch: 'สาขา' })[p] || String(p || '').toUpperCase();
+    },
     userCode: function () { var s = this.session(); return String((s && s.code) || ''); },
     branchCode: function () { var s = this.session(); return String((s && (s.branchCode || s.code)) || ''); },
     branchName: function () {
@@ -209,6 +215,8 @@
     var code = Hub.userCode(), role = Hub.userRole();
     if (code && (p.deny || []).indexOf(code) >= 0) return false;
     if (code && (p.allow || []).indexOf(code) >= 0) return true;
+    /* board signs in as vp: the BOARD column decides once saved (p.b), before that board follows VP */
+    if (Hub.userPosition() === 'board' && p.b) role = 'board';
     return (p.roles || []).indexOf(role) >= 0;
   }
 
