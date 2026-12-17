@@ -3195,6 +3195,48 @@ function limitForm(b){
     await saveCfg({limits}); toast("บันทึกแล้ว");
   });
 }
+/* ═════════════ สรุปยอดตามแบรนด์ (รายเดือน) — ข้อความสำหรับวางในบันทึกขออนุมัติ ═════════════
+   นับสาขา = จำนวนสาขาที่มีใบเบิก · รหัสขึ้นต้น 55 = ซานตาเฟ่ อีซี่ (แยกจากสเต๊ก) · ไม่นับใบที่ส่งกลับ */
+const BRAND_RPT={santafe:"ซานตาเฟ่ สเต๊ก",jaedaeng:"เจ๊แดง จุ่มนัวร์"};
+function brandSumData(rid,basis){
+  const g={};
+  CLAIMS().filter(c=>roundIdOf(c)===rid&&!isRejected(c)&&(basis==="all"||statusOf(c)==="อนุมัติ")).forEach(c=>{
+    const code=String(c.branchCode||""), easy=/^55/.test(code), k=easy?"_easy":(Branches.brandOf(code)||"_other");
+    const o=g[k]||(g[k]={k,name:easy?"ซานตาเฟ่ อีซี่":(BRAND_RPT[k]||Branches.brandName(k)),br:new Set(),amt:0});
+    o.br.add(code); o.amt+=Number(c.amount)||0; });
+  const rank=k=>({santafe:0,jaedaeng:1,_easy:2})[k]??3;
+  const rows=Object.values(g).sort((a,b)=>rank(a.k)-rank(b.k)||a.name.localeCompare(b.name,"th")).map(o=>({name:o.name,n:o.br.size,amt:Math.round(o.amt*100)/100}));
+  return {rows,total:Math.round(rows.reduce((t,r)=>t+r.amt,0)*100)/100};
+}
+function openBrandSum(rids){
+  if(!rids.length) return toast("ยังไม่มีรอบเบิก");
+  const cr=currentRound(), def=cr&&rids.includes(cr.id)?cr.id:rids[0];
+  const f=document.createElement("div");
+  f.innerHTML=`<div class="fgrid2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px">
+      <div class="field"><label>รอบเดือน</label><select id="br">${rids.map(id=>`<option value="${esc(id)}" ${id===def?"selected":""}>รอบ ${esc(roundLabel(id))}</option>`).join("")}</select></div>
+      <div class="field"><label>นับใบไหน</label><select id="bb"><option value="paid">เฉพาะที่ทำเบิกแล้ว</option><option value="all">ทั้งหมด (รวมรอทำเบิก)</option></select></div></div>
+    <div id="bsum" style="background:#fff;border:1px solid #e6e8ee;border-radius:12px;padding:14px 16px;overflow-x:auto"></div>
+    <div class="muted" style="font-size:13px;margin-top:8px">กดคัดลอก แล้ววางในบันทึก Word ได้เลย · จำนวนสาขา = สาขาที่มีใบเบิกในรอบนี้ · ไม่นับใบที่ส่งกลับ</div>`;
+  let cur=null;
+  const draw=()=>{ cur=brandSumData($("#br",f).value,$("#bb",f).value);
+    $("#bsum",f).innerHTML=cur.rows.length?`<div style="font-weight:700;margin-bottom:8px">${esc(cur.rows.map(r=>r.name).join(" / "))} รายละเอียด ดังนี้</div>
+      <table style="border-collapse:collapse;white-space:nowrap;font-size:15px">${cur.rows.map(r=>`<tr><td style="padding:3px 14px 3px 8px">-</td><td style="padding:3px 18px 3px 0">${esc(r.name)}</td><td style="padding:3px 6px;text-align:right">${r.n}</td><td style="padding:3px 18px 3px 0">สาขา</td><td style="padding:3px 6px 3px 0">จำนวน</td><td style="padding:3px 6px;text-align:right">${money(r.amt)}</td><td style="padding:3px 0">บาท</td></tr>`).join("")}
+      <tr><td colspan="4"></td><td style="padding:10px 6px 3px 0;font-weight:800;text-decoration:underline">รวม</td><td style="padding:10px 6px 3px;text-align:right;font-weight:800;text-decoration:underline">${money(cur.total)}</td><td style="padding:10px 0 3px;font-weight:800;text-decoration:underline">บาท</td></tr></table>`
+      :'<div class="muted" style="padding:18px 0;text-align:center">ไม่มีใบเบิกในรอบนี้</div>'; };
+  $("#br",f).onchange=draw; $("#bb",f).onchange=draw; draw();
+  modal("สรุปยอดตามแบรนด์",f,async()=>{
+    if(!cur||!cur.rows.length) throw new Error("ไม่มีใบเบิกในรอบนี้");
+    const head=cur.rows.map(r=>r.name).join(" / ")+" รายละเอียด ดังนี้";
+    const text=[head].concat(cur.rows.map(r=>"\t-\t"+r.name+"\t"+r.n+"\tสาขา\tจำนวน\t"+money(r.amt)+"\tบาท"),["\t\t\t\t\tรวม\t"+money(cur.total)+"\tบาท"]).join("\n");
+    const html="<p>"+esc(head)+"</p>"+$("#bsum table",f).outerHTML;
+    try{
+      if(window.ClipboardItem&&navigator.clipboard.write) await navigator.clipboard.write([new ClipboardItem({"text/plain":new Blob([text],{type:"text/plain"}),"text/html":new Blob([html],{type:"text/html"})})]);
+      else await navigator.clipboard.writeText(text);
+    }catch(e){ await navigator.clipboard.writeText(text); }
+    toast("คัดลอกแล้ว วางในบันทึกได้เลย");
+  },"คัดลอก");
+}
+
 /* ═════════════ ส่งออก / นำเข้า — รวมปุ่มส่งออก/นำเข้าที่เคยกระจายตามหน้าต่างๆ ไว้ที่เดียว ═════════════ */
 function adminIO(body){
   const rids=[...new Set(ROUNDS().map(x=>x.id).concat(CLAIMS().map(roundIdOf)))].filter(Boolean).sort().reverse();
@@ -3204,6 +3246,7 @@ function adminIO(body){
     <div class="iog">
       <div class="glass-card ioc"><h3>${mi("excel",22)} ส่งออก</h3>${canExp?
         row("bars","รายงานเบิกเงินประชุม","สรุปตาม BZM ทั้งปี หรือรายสาขารายเดือน · เลือกไฟล์ Excel, PDF (พิมพ์) หรือรูปภาพ (.png) ได้",`<button class="tbtn pri" id="xrep">ส่งออกรายงาน</button>`)
+        +row("coins","สรุปยอดตามแบรนด์ (รายเดือน)","จำนวนสาขาและยอดเบิกของแต่ละแบรนด์ พร้อมยอดรวม · คัดลอกไปวางในบันทึกขออนุมัติได้",`<button class="tbtn" id="xbrand">สรุปยอด</button>`)
         +row("doc","ข้อมูลเอกสารเบิก (CSV)","ทุกใบของรอบที่เลือก พร้อมผู้ทำการเบิก ผู้รับเงิน และสถานะ · กดส่งออกแล้วเลือกรอบ",`<button class="tbtn" id="xcsv">ส่งออก</button>`)
         :`<div class="muted" style="padding:14px 0">บัญชีนี้ไม่มีสิทธิ์ส่งออก</div>`}</div>
       <div class="glass-card ioc"><h3>${mi("upload",22)} นำเข้า</h3>${canImp?
@@ -3213,6 +3256,7 @@ function adminIO(body){
     </div>`;
   const g=id=>body.querySelector("#"+id);
   if(g("xrep")) g("xrep").onclick=()=>openReportExport("bzm");
+  if(g("xbrand")) g("xbrand").onclick=()=>openBrandSum(rids);
   if(g("xcsv")) g("xcsv").onclick=()=>{
     if(!rids.length) return toast("ยังไม่มีรอบเบิก");
     const cr=currentRound(), def=cr&&rids.includes(cr.id)?cr.id:rids[0];
