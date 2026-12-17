@@ -550,6 +550,8 @@ let person=null, mode='person', sel=null, mSel=null, mTab='cal', mView='list', c
 const MEMBER_BY_CODE={'601183':'กาย','690201':'ฟาง','690202':'พี่หนิง','621338':'เบนซ์','690173':'ใบชา','690153':'พี่จอย'};
 const MEMBER_BY_CODE_NAMES=Object.values(MEMBER_BY_CODE);
 let owner=null, seeAll=false;
+/* VP and board (board signs in as vp): see the whole team, read-only, and are never a team member themselves */
+let execView=false;
 const PERSON_ORDER=['พี่จอย','กาย','เบนซ์','ฟาง','พี่หนิง','ใบชา'];
 const personRank=n=>{ const i=PERSON_ORDER.findIndex(k=>n===k||String(n).startsWith(k+' ')); return i<0?99:i; };
 /* คนที่ล็อกอินแต่ยังไม่อยู่ในรายชื่อทีม (เช่น Support คนใหม่) ยังต้องเห็นแถวของตัวเอง ไม่งั้นช่องชื่อในฟอร์มว่าง */
@@ -560,6 +562,7 @@ let meCode='', meNames=[];
 let teamCodes={}, hubUsers=[];
 const nameKey=x=>String(x||'').trim().replace(/^(คุณ|พี่|น้อง|p')\s*/i,'').trim().toLowerCase();
 function resolveOwner(){
+  if(execView) return null;
   const linked=meCode&&team.find(n=>String(teamCodes[n]||'')===meCode);
   if(linked) return linked;
   const byCode=MEMBER_BY_CODE[meCode];
@@ -1122,6 +1125,7 @@ async function start(){
     const role=String((sess&&sess.role)||sessionStorage.getItem('fab_role')||'').toLowerCase();
     const code=String((sess&&sess.code)||'');
     meCode=code;
+    execView=role==='vp';
     const full=String((sess&&sess.name)||'').trim().replace(/^(นางสาว|นาง|นาย|น\.ส\.|ดร\.)\s*/,'');
     meNames=[sess&&sess.nick, full, full.split(/\s+/)[0]].map(x=>String(x||'').trim()).filter(Boolean);
     owner=resolveOwner();
@@ -1131,6 +1135,7 @@ async function start(){
     canEditAll=HubMod.can('planner','edit-all',PLANNER_PERM_DEFAULTS);
     canWrite=canAddOwn||canEditAll;
     canMgr=HubMod.can('planner','manage-team',PLANNER_PERM_DEFAULTS);
+    if(execView){ seeAll=true; canAddOwn=false; canEditAll=false; canWrite=false; canMgr=false; }
     db=makeDb(client);
     visitClient=client;
     loadBranches();
