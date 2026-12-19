@@ -615,7 +615,7 @@ function _openMyReqDetail(idx) {
 
 /* ═══ Admin request count chips + filter bar ═══ */
 var _adminCertIdx = {};
-var _adminReqFilters = { course: 'all', zone: 'all', branch: 'all', trainDate: 'all', slot: 'all', search: '', sort: 'date_desc' };
+var _adminReqFilters = { course: 'all', brand: 'all', zone: 'all', branch: 'all', trainDate: 'all', slot: 'all', search: '', sort: 'date_desc' };
 
 function _getRowCourse(r) {
   return _normCourseName_(r.course || r['หลักสูตร'] || '') || '— ไม่ระบุ';
@@ -783,6 +783,7 @@ function _populateAdminReqFilterOptions(allRows) {
 
   // ผ่านตัวกรองทุกตัว "ยกเว้น" มิติที่กำลังนับ
   function passExcept(r, except) {
+    if (except !== 'brand'     && F.brand     !== 'all' && _reqBrandType(r)    !== F.brand)     return false;
     if (except !== 'course'    && F.course    !== 'all' && _getRowCourse(r)    !== F.course)    return false;
     if (except !== 'zone'      && F.zone      !== 'all' && _getRowZone(r)      !== F.zone)      return false;
     if (except !== 'branch'    && F.branch    !== 'all' && _getRowBranch(r)    !== F.branch)    return false;
@@ -809,6 +810,7 @@ function _populateAdminReqFilterOptions(allRows) {
           return '<option value="'+escapeAttr(k)+'"'+(k===cur?' selected':'')+'>'+escapeHtml(lbl)+' ('+m[k]+')</option>';
         }).join('');
   }
+  build(document.getElementById('adminReqBrandFilter'), 'brand', _reqBrandType, '🏷️ ทุกแบรนด์', F.brand, null, null);
   build(courseSel, 'course',    _getRowCourse,    '📚 ทุกหลักสูตร', F.course,    null, null);
   build(zoneSel,   'zone',      _getRowZone,      '📍 ทุกโซน',      F.zone,      null, 'ต่างจังหวัด');
   build(branchSel, 'branch',    _getRowBranch,    '🏬 ทุกสาขา',     F.branch,    _brDispG, null);
@@ -876,6 +878,8 @@ function _applyAdminReqFilters() {
   var dateSel = document.getElementById('adminReqDateFilter');
   var slotSel = document.getElementById('adminReqSlotFilter');
   var searchEl = document.getElementById('adminReqSearch');
+  var brandSel = document.getElementById('adminReqBrandFilter');
+  if (brandSel)  _adminReqFilters.brand  = brandSel.value;
   if (courseSel) _adminReqFilters.course = courseSel.value;
   if (branchSel) _adminReqFilters.branch = branchSel.value;
   if (zoneSel)   _adminReqFilters.zone   = zoneSel.value;
@@ -887,6 +891,9 @@ function _applyAdminReqFilters() {
   if (!body) return;
   var rows = (_adminRowCache || []).slice();
   // Apply filters
+  if (_adminReqFilters.brand !== 'all') {
+    rows = rows.filter(function(r){ return _reqBrandType(r) === _adminReqFilters.brand; });
+  }
   if (_adminReqFilters.course !== 'all') {
     rows = rows.filter(function(r){ return _getRowCourse(r) === _adminReqFilters.course; });
   }
@@ -994,7 +1001,8 @@ function _applyAdminReqFilters() {
   }
   try { fhUpdateSelBar('rq'); } catch (e) {}   // แถบเลือกหลายใบ — โผล่เฉพาะตอนมีที่ติ๊ก
   // Update active state on count cards + sort indicators
-  _renderAdminReqCountBar(_adminRowCache || []);
+  /* the count cards at the top follow the brand picked, so they match the batches below */
+  _renderAdminReqCountBar((_adminRowCache || []).filter(function(r){ return _adminReqFilters.brand === 'all' || _reqBrandType(r) === _adminReqFilters.brand; }));
   _updateSortIndicators();
 }
 
@@ -1135,8 +1143,9 @@ function _setCourseFilter(course, encoded) {
   _applyAdminReqFilters();
 }
 function _clearAdminReqFilters() {
-  _adminReqFilters = { course: 'all', zone: 'all', branch: 'all', trainDate: 'all', slot: 'all', search: '', sort: 'date_desc' };
+  _adminReqFilters = { course: 'all', brand: 'all', zone: 'all', branch: 'all', trainDate: 'all', slot: 'all', search: '', sort: 'date_desc' };
   _reqBatchKey = null;
+  var bd = document.getElementById('adminReqBrandFilter'); if (bd) bd.value = 'all';
   var c = document.getElementById('adminReqCourseFilter'); if (c) c.value = 'all';
   var z = document.getElementById('adminReqZoneFilter');   if (z) z.value = 'all';
   var b = document.getElementById('adminReqBranchFilter'); if (b) b.value = 'all';
