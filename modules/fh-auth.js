@@ -92,7 +92,7 @@ function _brandTypeFromCode(code) {
 function _normBrandType(b) {
   b = String(b || '');
   if (/จุ่มนัวร์/i.test(b)) return 'เจ๊แดง จุ่มนัวร์';
-  if (/เจ๊?\s*แดง|jaedaeng|^40/i.test(b)) return 'เจ๊แดง';
+  if (/เจ[๊้]?\s*แดง|jaedaeng|^40/i.test(b)) return 'เจ๊แดง';
   if (/head\s*office|สำนักงานใหญ่|สนญ|ออฟฟิศ|\bho\b|\bhq\b/i.test(b)) return 'Head Office';
   if (/ซานตา|santa|เฟ่|^5[05]/i.test(b)) return 'ซานตาเฟ่';
   return b ? b : '';
@@ -120,7 +120,7 @@ function _reqBrandType(r) {
   var full = code ? getBranchFullName(code) : name;
   // เจ๊แดง: แยกตามชื่อเต็ม — มี "จุ่มนัวร์" = เจ๊แดง จุ่มนัวร์, ที่เหลือ = เจ๊แดง
   if (/จุ่มนัวร์/i.test(full)) return 'เจ๊แดง จุ่มนัวร์';
-  if (/เจ๊?\s*แดง|jaedaeng/i.test(full)) return 'เจ๊แดง';
+  if (/เจ[๊้]?\s*แดง|jaedaeng/i.test(full)) return 'เจ๊แดง';
   if (/สำนักงานใหญ่|head\s*office|สนญ|ออฟฟิศ|\bho\b|\bhq\b/i.test(full)) return 'Head Office';
   // ทางสำรอง: ใช้ field brand ที่เก็บไว้ แล้วค่อยเดาจากรหัส
   var stored = _normBrandType(r.brand || r['แบรนด์'] || r['ประเภท'] || '');
