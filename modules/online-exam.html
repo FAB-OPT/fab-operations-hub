@@ -4589,6 +4589,8 @@ function pickBrand(key){
   $('brandChip').classList.toggle('hidden', !multi);
   $('brandGate').classList.add('hidden');
 
+  /* Re-entering after a permission refresh keeps the tab the user is on */
+  var _wasIn = !$('adminView').classList.contains('hidden');
   /* หน้าเดียวสำหรับทุกสิทธิ์ — ต่างกันแค่มีแท็บไหนบ้าง */
   $('adminView').classList.remove('hidden');
 
@@ -4609,7 +4611,8 @@ function pickBrand(key){
   _oeKpiStrip();
 
   _oePaintTabBar();
-  switchTab(_oeFirstAllowedTab());
+  var _curTab = _wasIn && OE_TABS.filter(function(x){ var t = $(x.btn); return t && t.classList.contains('active') && oeCan(x.perm); })[0];
+  switchTab(_curTab ? _curTab.id : _oeFirstAllowedTab());
   if(isAdminMode || mine) oeStartReqPoll();
 
   if(!_dataLoaded){
@@ -6582,8 +6585,14 @@ function _oeMyZoneBranches(){
 /* กรองผลสอบให้เหลือเฉพาะโซนของตัวเอง — ทำตั้งแต่ตอนโหลด ตัวเลขสรุป รางข้าง
    ตาราง และไฟล์ CSV จึงตรงกันหมด ไม่ต้องไปไล่กรองทีละที่ */
 function _oeScopeResults(rows){
-  var zone = _oeMyZoneBranches();
   var note = $('admScopeNote');
+  /* A branch login only ever sees its own branch, even when the hub's permission page
+     gives branches "view results" (the zone rule below only knows admins and BZMs). */
+  if(currentBranchName && (getHubSession() || {}).role !== 'admin'){
+    if(note) note.innerHTML = 'เฉพาะผลสอบของสาขา <b>' + esc(currentBranchName) + '</b>';
+    return rows.filter(_oeIsOwnBranchRes);
+  }
+  var zone = _oeMyZoneBranches();
   if(!zone){ if(note) note.innerHTML = ''; return rows; }
 
   /* ชื่อสาขาทุกสาขาในทะเบียน (ทุกโซน) — ใช้แยกว่า "คนละโซน" กับ "ไม่รู้จักสาขานี้เลย" */
@@ -11737,6 +11746,16 @@ function _oeReqRetake(q){
 }
 /* ผลที่ตกแต่ไม่ได้มาจากคำขอ (สอบจากลิงก์ชุดข้อสอบตรง ๆ) ไม่มีการ์ดคำขอให้ปุ่มสอบใหม่ไปเกาะ
    พอปิดหน้าผลสอบ ปุ่มก็หายไปเลย · ยกผลพวกนี้ขึ้นมาเป็นการ์ดเอง ตราบที่ยังสอบใหม่ได้ */
+/* Result belongs to the logged-in branch: same branch name (ignoring spaces/marks, with or
+   without a brand prefix) or the same branch code. */
+function _oeIsOwnBranchRes(r){
+  if(!r) return false;
+  var me = _brandKey(currentBranchName), rk = _brandKey(r.branch);
+  if(me && rk && (rk === me || (rk.length > me.length && rk.slice(-me.length) === me))) return true;
+  var pin = String(branchPin || '').trim();
+  var code = String(r.branchCode || '').trim() || _oeBranchCodeByName(r.branch);
+  return !!pin && !!code && code === pin;
+}
 function _oeIsMyRes(r){
   if(!r) return false;
   if(currentBranchName) return String(r.branch || '').trim() === currentBranchName.trim();
