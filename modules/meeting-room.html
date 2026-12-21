@@ -58,6 +58,36 @@ body:not(.ro) .tbar{cursor:copy}
 #tl.month .tbar{height:22px;border-radius:6px}
 #tl.month .tseg{line-height:22px;border-radius:5px;font-size:11px}
 .sm{display:none}
+/* now card (every width) + day panel (wide screens only) */
+.wcard{background:var(--bg2);border:1px solid var(--border);border-radius:18px;padding:12px 14px;box-shadow:var(--shadow-sm)}
+.wcard h4{font-size:12.5px;font-weight:700;color:var(--text3);margin-bottom:8px;display:flex;justify-content:space-between;align-items:center}
+#wp{display:flex;flex-direction:column;gap:12px;margin-bottom:12px}
+.wst{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.wst>div{border:1px solid var(--border);border-radius:14px;padding:9px 12px;min-width:0}
+.wst .rn{font-size:12.5px;font-weight:700;color:var(--text2)}
+.wst .sv{font-size:17px;font-weight:800;display:flex;align-items:center;gap:6px;margin:1px 0}
+.wst .sv i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.wst .sd{font-size:12px;color:var(--text2);line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.wday{display:none}
+@media (min-width:1500px){
+  .wrap{max-width:1820px;padding:18px 28px 90px;display:grid;grid-template-columns:minmax(0,1fr) 360px;column-gap:20px;align-items:start}
+  .wrap>.bar,.wrap>.legend{grid-column:1/-1}
+  #tl{grid-column:1;grid-row:3}
+  #wp{grid-column:2;grid-row:3;position:sticky;top:84px;margin:0;max-height:calc(100vh - 100px);overflow-y:auto;scrollbar-width:thin}
+  .wday{display:block}
+  .wday h5{font-size:16px;font-weight:800;margin-bottom:2px}
+  .wday .sub{font-size:12.5px;color:var(--text3);margin-bottom:8px}
+  .wroom{border-top:1px solid var(--border);padding:8px 0}
+  .wroom b.rt{display:block;font-size:13.5px;margin-bottom:4px}
+  .wroom .tbar{height:14px;border-radius:6px;margin:4px 0 6px;cursor:default}
+  .wroom .tseg{font-size:0;line-height:14px;pointer-events:none}
+  .wrow{display:grid;grid-template-columns:92px 1fr;gap:8px;font-size:13.5px;padding:4px 0}
+  .wrow[data-id]{cursor:pointer}.wrow[data-id]:hover{background:var(--bg3)}
+  .wrow.free{color:var(--green-ink)}
+  .wrow .mt{font-size:12px;color:var(--text2)}
+  .wday .btn{width:100%;margin-top:10px}
+  .tday.sel{background:var(--gold-soft);border-radius:10px}
+}
 .li .dot,.slot .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
 .lfree{font-size:13px;color:var(--text3);padding:4px 0}
 /* day sheet / modals */
@@ -124,6 +154,9 @@ body:not(.ro) .tbar{cursor:copy}
   #addBtn{position:fixed;right:16px;bottom:18px;z-index:50;height:56px;border-radius:28px;padding:0 20px;box-shadow:0 10px 24px rgba(234,88,12,.35)}
   .lg{display:none}.sm{display:inline}
   #tl{padding:8px 10px 4px;border-radius:14px}
+  .wcard{padding:8px 10px;border-radius:14px}.wcard h4{font-size:12px;margin-bottom:6px}
+  .wst{gap:8px}.wst>div{padding:7px 9px;border-radius:11px}.wst .rn{font-size:11.5px}.wst .sv{font-size:15px}.wst .sd{font-size:11.5px}
+  #wp{margin-bottom:10px}
   .thead,.tday,#tl.month .thead,#tl.month .tday{grid-template-columns:1fr}
   .thead>div:first-child{display:none}
   .thead{top:64px}
@@ -155,6 +188,7 @@ body:not(.ro) .tbar{cursor:copy}
     <button class="btn edit-only" id="addBtn">+ จองห้อง</button>
   </div>
   <div class="legend" id="legend"></div>
+  <aside id="wp"><div class="wcard"><h4>ตอนนี้ <span id="wNow"></span></h4><div class="wst" id="wSt"></div></div><div class="wcard wday" id="wDay"></div></aside>
   <div id="tl"></div>
 </main>
 
@@ -298,6 +332,7 @@ function render() {
   $('nextM').setAttribute('aria-label', st.view === 'week' ? 'สัปดาห์ถัดไป' : 'เดือนถัดไป');
   $('legend').innerHTML = C.TYPES.map(t => `<span><i style="background:${t.color}"></i>${esc(t.label)}</span>`).join('');
   renderTimeline();
+  drawPanel();
   if (!$('daySheet').hidden && openDay.cur) openDay(openDay.cur);
 }
 /* switching view keeps the place: week -> the month of that week, month -> its first week (or this week if it is this month) */
@@ -313,10 +348,41 @@ function step(n) {
   render();
 }
 function goToday() {
+  panelDay = todayStr;
   st.wk = mondayOf(todayStr); st.y = T.getFullYear(); st.m = T.getMonth(); render();
   const r = document.querySelector('#tl .tday.today'); if (r && r.scrollIntoView) r.scrollIntoView({ block: 'center' });
 }
+/* now card: per room, what is on right now and until when; wide screens also get the chosen day beside the timeline */
+const WIDE = matchMedia('(min-width:1500px)');
+let panelDay = todayStr;
+function roomNow(list) {
+  const m = nowMin(), cur = list.find(b => whole(b) || (C.toMin(b.start) <= m && m < C.toMin(b.end)));
+  const next = list.filter(b => !whole(b) && C.toMin(b.start) > m).sort((a, b) => a.start < b.start ? -1 : 1)[0];
+  return { cur, next };
+}
+function drawPanel() {
+  const hs = holidaySet(), today = C.bookingsOn(allBookings(), todayStr, hs);
+  $('wNow').textContent = new Date().toTimeString().slice(0, 5) + ' น.';
+  $('wSt').innerHTML = C.ROOMS.map(r => {
+    const { cur, next } = roomNow(today.filter(b => b.room === r.id));
+    const sd = cur ? (whole(cur) ? 'ทั้งวัน' : 'ถึง ' + esc(cur.end)) + ' · ' + esc(cur.topic) : next ? 'ว่างถึง ' + esc(next.start) + ' · ถัดไป ' + esc(next.topic) : 'ว่างถึง 18:00';
+    return `<div data-room="${r.id}"><div class="rn">${esc(r.short)}</div><div class="sv"><i style="background:${cur ? 'var(--gold)' : 'var(--green)'}"></i>${cur ? 'ใช้อยู่' : 'ว่าง'}</div><div class="sd">${sd}</div></div>`;
+  }).join('');
+  document.querySelectorAll('#tl .tday').forEach(d => d.classList.toggle('sel', WIDE.matches && d.dataset.date === panelDay));
+  if (!WIDE.matches) return;
+  const ds = panelDay, list = C.bookingsOn(allBookings(), ds, hs), hn = holidayName(ds);
+  const rooms = C.ROOMS.map(r => {
+    const rl = list.filter(b => b.room === r.id), warn = clashIds(rl);
+    const rows = rl.map(b => ({ k: whole(b) ? '' : b.start, h: `<div class="wrow" data-id="${esc(b.id)}"><b>${esc(timeText(b))}</b><span>${warn.has(b.id) ? '⚠ ' : ''}<span class="dot" style="background:${typeOf(b.type).color}"></span>${esc(b.topic)}<div class="mt">${esc(b.team)} · ${esc(typeOf(b.type).label)}${b.note ? ' · ' + esc(b.note) : ''}</div></span></div>` }))
+      .concat(C.freeSlots(rl).map(f => ({ k: f.start, h: `<div class="wrow free"><b>ว่าง</b><span>${f.start}-${f.end}</span></div>` })))
+      .sort((a, b) => a.k < b.k ? -1 : a.k > b.k ? 1 : 0);
+    return `<div class="wroom" data-room="${r.id}"><b class="rt">${esc(r.label)}</b>${bar(rl, warn, ds)}${rows.map(x => x.h).join('')}</div>`;
+  }).join('');
+  $('wDay').innerHTML = `<h5>${ds === todayStr ? 'วันนี้ · ' : ''}${esc(thDate(ds, true))}</h5><div class="sub">${hn ? `<span style="color:var(--red-ink)">${esc(hn)}</span> · ` : ''}${list.length} รายการ · กดวันในตารางเพื่อดูวันอื่น</div>${rooms}` +
+    (CAN_EDIT ? '<button class="btn" id="wAdd">+ จองวันนี้</button>' : '');
+}
 function openDay(ds) {
+  if (WIDE.matches) { panelDay = ds; return drawPanel(); }
   openDay.cur = ds;
   const hs = holidaySet(), list = C.bookingsOn(allBookings(), ds, hs), hn = holidayName(ds);
   $('dsTitle').textContent = thDate(ds, true);
@@ -488,6 +554,9 @@ $('backBtn').onclick = () => Hub.back();
 $('prevM').onclick = () => step(-1);
 $('nextM').onclick = () => step(1);
 $('todayBtn').onclick = goToday;
+$('wp').onclick = e => { if (e.target.closest('#wAdd')) return openForm(null, panelDay); const w = e.target.closest('.wrow[data-id]'); if (w) onChip(w.dataset.id, panelDay); };
+WIDE.addEventListener('change', () => { closeSheets(); drawPanel(); });
+setInterval(drawPanel, 60000);
 $('roomFilter').onclick = e => { const b = e.target.closest('button'); if (b) { st.room = b.dataset.r; render(); } };
 $('viewToggle').onclick = e => { const b = e.target.closest('button'); if (b) setView(b.dataset.v); };
 /* tap a booking: editors edit, viewers see the day · tap an empty lane: editors book that room and day, viewers see the day */
