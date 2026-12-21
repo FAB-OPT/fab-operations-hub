@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ห้องประชุม · FAB Hub</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="hub-mod.css?v=20261112">
+<style>
+body{font-family:'Sarabun',system-ui,sans-serif}
+body.ro .edit-only{display:none!important}
+.wrap{max-width:1240px;margin:0 auto;padding:16px 16px 90px}
+.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.mnav{display:flex;align-items:center;gap:6px}
+.mnav button{width:40px;height:40px;border-radius:10px;border:1px solid var(--border);background:var(--bg2);font-size:18px;cursor:pointer}
+#monthLabel{font-size:20px;font-weight:800;min-width:150px;text-align:center}
+.bar select,.seg button{height:40px;border-radius:10px;border:1px solid var(--border);background:var(--bg2);font:inherit;font-size:14px;padding:0 10px}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.seg button{border:0;border-radius:0;cursor:pointer;color:var(--text2)}
+.seg button.on{background:var(--text);color:#fff}
+.bar .grow{flex:1}
+#saveStatus{font-size:12.5px;color:var(--text3)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;color:var(--text2);margin:0 0 10px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+/* month */
+#cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.wd{font-size:12px;font-weight:700;color:var(--text3);text-align:center;padding:4px 0}
+.cell{background:var(--bg2);border:1px solid var(--border);border-radius:10px;min-height:118px;padding:5px;cursor:pointer;display:flex;flex-direction:column;gap:3px;min-width:0}
+.cell.blank{background:transparent;border:0;cursor:default}
+.cell.we{background:#fbfbfc}
+.cell.holiday{background:#f1f3f6}
+.cell.today{border:2px solid var(--gold)}
+.cell .dn{font-size:13px;font-weight:800;display:flex;justify-content:space-between;gap:4px}
+.cell .hn{font-size:11px;color:var(--red-ink);font-weight:600;line-height:1.2}
+.band{display:flex;flex-direction:column;gap:2px;border-top:1px dashed var(--border);padding-top:2px;min-height:18px}
+.band .rl{font-size:9.5px;color:var(--text3);font-weight:700}
+.bk{display:block;font-size:11px;line-height:1.25;border-radius:5px;padding:2px 4px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bk.closed{background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.22) 0 5px,transparent 5px 10px)}
+.bk .w{font-weight:800}
+/* list */
+#list{display:flex;flex-direction:column;gap:10px}
+.lday{background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:10px 12px}
+.lday.holiday{background:#f1f3f6}
+.lday h4{font-size:14px;font-weight:800;margin-bottom:6px;display:flex;justify-content:space-between;gap:8px}
+.lday h4 small{font-weight:600;color:var(--red-ink)}
+.li{display:grid;grid-template-columns:86px 1fr;gap:2px 10px;padding:7px 0;border-top:1px solid var(--border);cursor:pointer}
+.li:first-of-type{border-top:0}
+.li .tm{font-weight:700;font-size:13px}
+.li .tp{font-size:14px;font-weight:600;min-width:0;overflow-wrap:anywhere}
+.li .mt{grid-column:2;font-size:12px;color:var(--text2)}
+.li .dot,.slot .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.lfree{font-size:13px;color:var(--text3);padding:4px 0}
+/* day sheet / modals */
+.sheet[hidden]{display:none!important}
+.droom{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin-bottom:10px}
+.droom h5{font-size:14px;font-weight:800;margin-bottom:6px}
+.slot,.free{display:grid;grid-template-columns:96px 1fr;gap:8px;padding:6px 0;border-top:1px solid var(--border);font-size:14px}
+.slot:first-of-type,.free:first-of-type{border-top:0}
+.free{color:var(--green-ink)}
+.slot .mt{font-size:12px;color:var(--text2)}
+.hbanner{background:var(--red-soft);border:1px solid var(--red-line);color:var(--red-ink);border-radius:10px;padding:8px 10px;font-size:13px;margin-bottom:10px}
+@media (max-width:760px){
+  .wrap{padding:12px 10px 90px}
+  #monthLabel{font-size:17px;min-width:120px}
+  .cell{min-height:58px;padding:3px;border-radius:8px}
+  .cell .hn,.band .rl{display:none}
+  .band{flex-direction:row;flex-wrap:wrap;border-top:0;min-height:0;gap:3px}
+  .bk{width:9px;height:9px;padding:0;border-radius:50%;font-size:0}
+  .bar .grow{display:none}
+}
+</style>
+</head>
+<body class="ro">
+<div class="topbar">
+  <div class="brand"><div class="logo-wrap"><img src="../logo.png" alt="FAB"></div>
+    <div class="brand-text"><div class="t-title">ห้องประชุม</div><div class="t-sub">Training Room 1 (ห้องใหญ่) · Training Room 2 (ห้องเล็ก)</div></div></div>
+  <div class="spacer"></div>
+  <span class="userchip" id="me"></span>
+  <button class="btn-back" id="backBtn" title="กลับหน้าหลัก"><svg viewBox="0 0 24 24" width="15" height="15"><path d="M15 18l-6-6 6-6"/></svg><span class="bt-label">กลับหน้าหลัก</span></button>
+</div>
+<main class="wrap">
+  <div class="bar">
+    <div class="mnav"><button id="prevM" aria-label="เดือนก่อน">‹</button><div id="monthLabel"></div><button id="nextM" aria-label="เดือนถัดไป">›</button></div>
+    <select id="roomFilter" aria-label="ห้อง"><option value="all">ทั้ง 2 ห้อง</option><option value="r1">ห้องใหญ่</option><option value="r2">ห้องเล็ก</option></select>
+    <div class="seg" id="viewToggle" data-mode="month"><button data-v="month">ปฏิทินเดือน</button><button data-v="list">7 วันข้างหน้า</button></div>
+    <span class="grow"></span>
+    <span id="saveStatus"></span>
+    <button class="btn edit-only" id="addBtn">+ จองห้อง</button>
+  </div>
+  <div class="legend" id="legend"></div>
+  <div id="cal"></div>
+  <div id="list" hidden></div>
+</main>
+
+<div class="mask sheet" id="daySheet" hidden>
+  <div class="modal"><div class="modal-head"><h3 id="dsTitle"></h3><button class="modal-x" data-close>×</button></div>
+    <div class="modal-body" id="dsBody"></div>
+    <div class="modal-foot"><button class="btn ghost" data-close>ปิด</button><button class="btn edit-only" id="dsAdd">+ จองวันนี้</button></div></div>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.53.0/dist/umd/supabase.js"></script>
+<script src="hub-sync.js?v=20261214a"></script>
+<script src="hub-docstore.js?v=20261215a"></script>
+<script src="meeting-room-core.js?v=20261221a"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const C = MRCore, { Hub } = HubMod;
+const MTH = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+const WD = ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'], WDL = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
+/* window.MR_STORE = fake store for tests (same methods as HubMod.Store) */
+const S = window.MR_STORE || new HubMod.Store('mr', { mirror: false });
+/* permissions: defaults must match PERM_SYSTEMS.meetingroom in the Hub */
+const PERM_KEY = 'meetingroom', PERM_DEFAULTS = { view: ['admin', 'coo', 'vp', 'bzm', 'support'], edit: ['admin'] };
+const can = a => HubMod.can(PERM_KEY, a, PERM_DEFAULTS);
+let CAN_EDIT = false;
+const T = new Date(), todayStr = new Date(Date.UTC(T.getFullYear(), T.getMonth(), T.getDate())).toISOString().slice(0, 10);
+const st = { y: T.getFullYear(), m: T.getMonth(), room: 'all', view: innerWidth > 760 ? 'month' : 'list' };
+
+const typeOf = id => C.TYPES.find(t => t.id === id) || C.TYPES[6];
+const roomOf = id => C.ROOMS.find(r => r.id === id) || C.ROOMS[0];
+function allBookings() { return S.all('bookings') || []; }
+function holidays() { return (S.all('holidays') || []).flatMap(h => (h.days || []).map(d => ({ date: d.date, name: d.name }))); }
+function holidaySet() { return new Set(holidays().map(h => h.date)); }
+function holidayName(d) { const h = holidays().find(x => x.date === d); return h ? h.name : ''; }
+function thDate(d, long) { const [y, m, dd] = d.split('-').map(Number); const w = C.dow(d); return (long ? WDL[w] + ' ' : '') + dd + ' ' + MTH[m - 1] + ' ' + (y + 543); }
+function timeText(b) { return b.allDay || b.type === 'closed' ? 'ทั้งวัน' : (b.start || '?') + '-' + (b.end || '?'); }
+function clashIds(list) {
+  const out = new Set();
+  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++)
+    if (list[i].room === list[j].room && C.timesOverlap(list[i], list[j])) { out.add(list[i].id); out.add(list[j].id); }
+  return out;
+}
+function dayList(d, hs) { const l = C.bookingsOn(allBookings(), d, hs); return st.room === 'all' ? l : l.filter(b => b.room === st.room); }
+function chip(b, warn) {
+  const t = typeOf(b.type);
+  return `<span class="bk${b.type === 'closed' ? ' closed' : ''}" data-id="${esc(b.id)}" style="background:${t.color}" title="${esc(timeText(b) + ' ' + b.topic + ' · ' + b.team)}">${warn ? '<span class="w">⚠ </span>' : ''}${esc(b.allDay || b.type === 'closed' ? '' : b.start + ' ')}${esc(b.team || b.topic)}</span>`;
+}
+
+function renderMonth() {
+  const hs = holidaySet(), first = new Date(Date.UTC(st.y, st.m, 1)), len = new Date(Date.UTC(st.y, st.m + 1, 0)).getUTCDate();
+  const lead = (first.getUTCDay() + 6) % 7;
+  let h = WD.map(w => `<div class="wd">${w}</div>`).join('') + '<div class="cell blank"></div>'.repeat(lead);
+  for (let d = 1; d <= len; d++) {
+    const ds = st.y + '-' + String(st.m + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0'), hn = holidayName(ds), list = dayList(ds, hs), warn = clashIds(list);
+    const rooms = (st.room === 'all' ? C.ROOMS : [roomOf(st.room)]).map(r =>
+      `<div class="band" data-room="${r.id}"><span class="rl">${esc(r.short)}</span>${list.filter(b => b.room === r.id).map(b => chip(b, warn.has(b.id))).join('')}</div>`).join('');
+    h += `<div class="cell${C.isWeekend(ds) ? ' we' : ''}${hn ? ' holiday' : ''}${ds === todayStr ? ' today' : ''}" data-date="${ds}"><div class="dn"><span>${d}</span></div>${hn ? `<div class="hn">${esc(hn)}</div>` : ''}${rooms}</div>`;
+  }
+  $('cal').innerHTML = h;
+}
+function renderList() {
+  const hs = holidaySet(); let h = '';
+  for (let i = 0; i < 7; i++) {
+    const ds = C.addDays(todayStr, i), hn = holidayName(ds), list = dayList(ds, hs), warn = clashIds(list);
+    h += `<div class="lday${hn ? ' holiday' : ''}" data-date="${ds}"><h4><span>${i === 0 ? 'วันนี้ · ' : ''}${thDate(ds, true)}</span>${hn ? `<small>${esc(hn)}</small>` : ''}</h4>` +
+      (list.length ? list.map(b => `<div class="li" data-id="${esc(b.id)}" data-date="${ds}"><span class="tm"><span class="dot" style="background:${typeOf(b.type).color}"></span>${esc(timeText(b))}</span><span class="tp">${warn.has(b.id) ? '⚠ ' : ''}${esc(b.topic)}</span><span class="mt">${esc(roomOf(b.room).short)} · ${esc(b.team)} · ${esc(typeOf(b.type).label)}</span></div>`).join('')
+        : `<div class="lfree">ว่างทั้ง${st.room === 'all' ? ' 2 ห้อง' : roomOf(st.room).short}</div>`) + '</div>';
+  }
+  $('list').innerHTML = h;
+}
+function render() {
+  $('monthLabel').textContent = MTH[st.m] + ' ' + (st.y + 543);
+  $('viewToggle').dataset.mode = st.view;
+  [...$('viewToggle').children].forEach(b => b.classList.toggle('on', b.dataset.v === st.view));
+  $('cal').hidden = st.view !== 'month'; $('list').hidden = st.view !== 'list';
+  document.querySelector('.mnav').style.visibility = st.view === 'month' ? 'visible' : 'hidden';
+  $('legend').innerHTML = C.TYPES.map(t => `<span><i style="background:${t.color}"></i>${esc(t.label)}</span>`).join('');
+  renderMonth(); renderList();
+  if (!$('daySheet').hidden && openDay.cur) openDay(openDay.cur);
+}
+function setView(v) { st.view = v; render(); }
+function openDay(ds) {
+  openDay.cur = ds;
+  const hs = holidaySet(), list = C.bookingsOn(allBookings(), ds, hs), hn = holidayName(ds);
+  $('dsTitle').textContent = thDate(ds, true);
+  $('dsBody').innerHTML = (hn ? `<div class="hbanner">วันหยุด: ${esc(hn)}</div>` : '') + C.ROOMS.map(r => {
+    const rl = list.filter(b => b.room === r.id), warn = clashIds(rl);
+    const rows = rl.map(b => ({ k: b.allDay || b.type === 'closed' ? '' : b.start, h: `<div class="slot" data-id="${esc(b.id)}"><b>${esc(timeText(b))}</b><span>${warn.has(b.id) ? '⚠ ' : ''}<span class="dot" style="background:${typeOf(b.type).color}"></span>${esc(b.topic)}<div class="mt">${esc(b.team)} · ${esc(typeOf(b.type).label)}${b.note ? ' · ' + esc(b.note) : ''}</div></span></div>` }))
+      .concat(C.freeSlots(rl).map(f => ({ k: f.start, h: `<div class="free"><b>ว่าง</b><span>${f.start}-${f.end}</span></div>` })))
+      .sort((a, b) => a.k < b.k ? -1 : a.k > b.k ? 1 : 0);
+    return `<div class="droom" data-room="${r.id}"><h5>${esc(r.label)}</h5>${rows.map(x => x.h).join('') || '<div class="lfree">-</div>'}</div>`;
+  }).join('');
+  $('daySheet').hidden = false;
+}
+function closeSheets() { document.querySelectorAll('.sheet').forEach(s => s.hidden = true); openDay.cur = null; }
+function toast(s) { const t = $('toast'); t.textContent = s; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2600); }
+function onChip(id, ds) { openDay(ds); }
+
+$('backBtn').onclick = () => Hub.back();
+$('prevM').onclick = () => { if (--st.m < 0) { st.m = 11; st.y--; } render(); };
+$('nextM').onclick = () => { if (++st.m > 11) { st.m = 0; st.y++; } render(); };
+$('roomFilter').addEventListener('change', e => { st.room = e.target.value; render(); });
+$('viewToggle').onclick = e => { const b = e.target.closest('button'); if (b) setView(b.dataset.v); };
+$('cal').onclick = e => { const c = e.target.closest('.cell[data-date]'); if (!c) return; const b = e.target.closest('.bk'); b ? onChip(b.dataset.id, c.dataset.date) : openDay(c.dataset.date); };
+$('list').onclick = e => { const li = e.target.closest('.li'), d = e.target.closest('.lday'); if (li) onChip(li.dataset.id, li.dataset.date); else if (d) openDay(d.dataset.date); };
+document.addEventListener('click', e => { if (e.target.closest('[data-close]') || e.target.classList.contains('sheet')) closeSheets(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheets(); });
+
+function gate(title, msg) {
+  const g = document.createElement('div'); g.className = 'gate';
+  g.innerHTML = `<div class="box"><div class="em-ic">🔒</div><h2>${esc(title)}</h2><p>${msg}</p><button class="btn full">กลับหน้าหลัก</button></div>`;
+  g.querySelector('button').onclick = () => Hub.back(); document.body.appendChild(g);
+}
+(async () => {
+  if (!Hub.guard()) return;
+  $('me').textContent = Hub.fullName();
+  await HubMod.Cfg.load().catch(() => null);
+  if (!can('view')) return gate('ไม่มีสิทธิ์เข้าระบบนี้', 'บัญชีนี้ยังไม่ได้รับสิทธิ์ดูตารางห้องประชุม · ติดต่อแอดมิน');
+  CAN_EDIT = can('edit'); document.body.classList.toggle('ro', !CAN_EDIT);
+  render();
+  try { await S.refresh(); $('saveStatus').textContent = CAN_EDIT ? '✓ บันทึกขึ้น Cloud อัตโนมัติ' : 'ดูอย่างเดียว'; }
+  catch (e) { $('saveStatus').textContent = 'โหลดจาก Cloud ไม่ได้ · ' + (e && e.message || e); }
+  render();
+  S.onChange(render); S.startPolling(60000);
+})();
+</script>
+</body>
+</html>
