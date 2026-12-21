@@ -92,7 +92,111 @@
     return out;
   }
 
+  /* ── import from the pasted Google Sheet ('Meeting-Planner' tab, month blocks of 8 columns, 2 rows per day) ── */
+  function parseTime(cell) {
+    var s = String(cell == null ? '' : cell).trim().replace(':', '.');
+    var m = /^(\d{1,2})(?:\.(\d{1,2}))?$/.exec(s);
+    if (!m) return null;
+    var h = +m[1], mi = m[2] == null ? 0 : (m[2].length === 1 ? +m[2] * 10 : +m[2]);
+    if (h > 23 || mi > 59) return null;
+    return String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0');
+  }
+  var TEAM_WORDS = ['QA/RD', 'RD', 'MKT', 'IT', 'จัดซื้อ', 'CRM', 'NOMI', 'ยามะจัง', 'คาเฟ่', 'OPT', 'Training'];
+  function guessTeam(text) {
+    var s = String(text || ''), up = s.toUpperCase();
+    for (var i = 0; i < TEAM_WORDS.length; i++) if (up.indexOf(TEAM_WORDS[i].toUpperCase()) >= 0) return TEAM_WORDS[i];
+    return 'อื่นๆ';
+  }
+  function norm(s) { return String(s || '').toLowerCase().replace(/\s+/g, ''); }
+  function typeOf(cell) {
+    var s = String(cell || '').trim();
+    if (!s) return { id: 'other', multi: false };
+    var multi = s.indexOf(',') >= 0, first = multi ? s.split(',')[0] : s, n = norm(first);
+    for (var i = 0; i < TYPES.length; i++) if (norm(TYPES[i].label) === n) return { id: TYPES[i].id, multi: multi };
+    if (n.indexOf('jumnua') >= 0) return { id: 'jumnua', multi: multi };
+    return { id: 'other', multi: multi };
+  }
+  function bookingKey(b) {
+    var w = !!b.allDay;
+    return [b.room, b.from, b.to || b.from, w ? '' : b.start || '', w ? '' : b.end || '', b.topic || ''].join('|');
+  }
+  function labelOf(id) { for (var i = 0; i < TYPES.length; i++) if (TYPES[i].id === id) return TYPES[i].label; return id; }
+  function parseSheet(tsv, yearOverride) {
+    var lines = String(tsv || '').replace(/\r/g, '').split('\n'), year = null, i, j;
+    for (i = 0; i < Math.min(3, lines.length) && !year; i++) {
+      var ym = /(?:^|\D)(20\d\d)(?:\D|$)/.exec(lines[i]); if (ym) year = +ym[1];
+    }
+    if (!year && yearOverride) year = +yearOverride;
+    if (!year) throw new Error('ไม่พบปีในข้อมูลที่วาง · ใส่ปี ค.ศ. ในช่องปี');
+    var rows = lines.map(function (l) { return l.split('\t'); }), hdr = -1, starts = [];
+    for (i = 0; i < rows.length && hdr < 0; i++) {
+      var st = [];
+      for (j = 0; j < rows[i].length; j++) if (String(rows[i][j]).trim() === 'Day') st.push(j);
+      if (st.length) { hdr = i; starts = st; }
+    }
+    if (hdr < 0) throw new Error('ไม่พบแถวหัวตาราง (Day / Room / เวลา) · คัดลอกทั้งแท็บมาวางใหม่');
+    var holidays = [], raw = [], closedRaw = [];
+    var MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+    starts.forEach(function (c, bi) {
+      /* month from the name row above the header (any cell inside the block); block position as fallback */
+      var m = bi, nameRow = rows[hdr - 1] || [];
+      for (var k = c; k < c + 8; k++) {
+        var mn = String(nameRow[k] || '').trim().toLowerCase().slice(0, 3);
+        if (MONTHS.indexOf(mn) >= 0) { m = MONTHS.indexOf(mn); break; }
+      }
+      var len = new Date(Date.UTC(year, m + 1, 0)).getUTCDate(), day = 0, roomIdx = 0, off = false;
+      for (var r = hdr + 1; r < rows.length; r++) {
+        var row = rows[r], cell = function (k) { return String(row[c + k] == null ? '' : row[c + k]).trim(); };
+        var dn = cell(1);
+        if (/^\d{1,2}$/.test(dn)) { day = +dn; roomIdx = 0; } else { if (!day) continue; roomIdx++; }
+        if (day < 1 || day > len || roomIdx > 1) continue;
+        var date = year + '-' + String(m + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+        var room = roomIdx === 0 ? 'r1' : 'r2', roomCell = cell(2), sCell = cell(3), eCell = cell(4), tCell = cell(5), note = cell(6);
+        if (roomIdx === 0) off = roomCell.toUpperCase() === 'OFF';
+        if (roomIdx === 0 && off) {
+          if (note) holidays.push({ date: date, name: note });
+          if (tCell) raw.push({ b: { room: room, from: date, to: date, skip: 'none', allDay: false, start: '', end: '', type: typeOf(tCell).id, topic: tCell, team: guessTeam(tCell), note: '' }, issues: ['on-holiday', 'no-time'] });
+          continue;
+        }
+        var s = parseTime(sCell), e = parseTime(eCell);
+        if (sCell && !s && !e && !tCell) { closedRaw.push({ room: room, date: date, text: sCell }); continue; }
+        if (!sCell && !eCell && !tCell && !note) continue;
+        var ty = typeOf(tCell), iss = [];
+        if (ty.multi) iss.push('multi-type');
+        if (!s || !e) iss.push('no-time');
+        if (!tCell && !note) iss.push('no-topic');
+        raw.push({ b: { room: room, from: date, to: date, skip: 'none', allDay: false, start: s || '', end: e || '', type: ty.id,
+          topic: note || (tCell ? labelOf(ty.id) : ''), team: guessTeam(note), note: '' }, issues: iss });
+      }
+    });
+    /* merge storage-style notes on consecutive working days into one closed range */
+    var hset = new Set(holidays.map(function (h) { return h.date; }));
+    closedRaw.sort(function (a, b) { return a.room === b.room ? (a.date < b.date ? -1 : 1) : (a.room < b.room ? -1 : 1); });
+    var merged = [];
+    closedRaw.forEach(function (x) {
+      var last = merged[merged.length - 1];
+      if (last && last.room === x.room && last.topic === x.text) {
+        var d = addDays(last.to, 1);
+        while (d < x.date && (isWeekend(d) || hset.has(d))) d = addDays(d, 1);
+        if (d === x.date) { last.to = x.date; return; }
+      }
+      merged.push({ room: x.room, from: x.date, to: x.date, skip: 'weekend+holiday', allDay: true, start: '', end: '', type: 'closed', topic: x.text, team: guessTeam(x.text), note: '' });
+    });
+    var bookings = [], issues = [];
+    raw.concat(merged.map(function (b) { return { b: b, issues: [] }; })).forEach(function (x) {
+      var idx = bookings.push(x.b) - 1;
+      x.issues.forEach(function (k) { issues.push({ kind: k, i: idx, text: x.b.from + ' ' + (x.b.topic || '') }); });
+    });
+    bookings.forEach(function (b, k) {
+      if (!b.allDay && (!b.start || !b.end)) return;
+      var earlier = bookings.slice(0, k).filter(function (o) { return o.allDay || (o.start && o.end); });
+      if (findClashes(b, earlier, hset).length) issues.push({ kind: 'clash', i: k, text: b.from + ' ' + (b.topic || '') });
+    });
+    return { year: year, bookings: bookings, holidays: holidays, issues: issues };
+  }
+
   var MRCore = {
+    parseTime: parseTime, parseSheet: parseSheet, bookingKey: bookingKey, guessTeam: guessTeam, labelOf: labelOf,
     ROOMS: ROOMS, TYPES: TYPES, HOURS: HOURS,
     expandDates: expandDates, toMin: toMin, timesOverlap: timesOverlap, findClashes: findClashes,
     holidayHits: holidayHits, validate: validate, bookingsOn: bookingsOn, freeSlots: freeSlots,
