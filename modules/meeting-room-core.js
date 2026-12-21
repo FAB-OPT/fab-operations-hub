@@ -53,7 +53,8 @@
   }
   function holidayHits(draft, holidays) {
     var hs = holidays || [], set = new Set(hs.map(function (h) { return h.date; }));
-    return expandDates(draft, set).filter(function (d) { return set.has(d) && !isWeekend(d); })
+    /* named holidays warn even on a weekend; plain weekends never warn */
+    return expandDates(draft, set).filter(function (d) { return set.has(d); })
       .map(function (d) { return hs.filter(function (h) { return h.date === d; })[0]; });
   }
   function validate(b) {
