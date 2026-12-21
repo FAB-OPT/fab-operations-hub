@@ -314,6 +314,8 @@ function openForm(b, date) {
 async function saveForm(force) {
   const d = formDraft(), errs = C.validate(d);
   $('fErr').textContent = errs.join('\n');
+  if (!errs.length && !C.expandDates(d, holidaySet()).length) errs.push('ช่วงที่เลือกไม่มีวันให้จอง (ข้ามเสาร์-อาทิตย์/วันหยุดหมด)');
+  $('fErr').textContent = errs.join('\n');
   if (errs.length) { $('fWarn').hidden = true; return; }
   if (!force) {
     const hs = holidaySet(), cl = C.findClashes(d, allBookings(), hs), hh = C.holidayHits(d, holidays());
@@ -324,14 +326,18 @@ async function saveForm(force) {
     }
   }
   const id = editing ? editing.id : 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  /* keep where an imported booking came from, so re-importing the same paste does not add it again */
+  const keep = editing ? { src: editing.src, srcKey: editing.srcKey } : {};
   const data = Object.assign({}, d, { by: Hub.fullName(), at: new Date().toISOString() }); delete data.id;
+  for (const k in keep) if (keep[k] != null) data[k] = keep[k];
   $('fSave').disabled = $('fSaveAnyway').disabled = true;
   try {
     await S.set('bookings', id, data, editing ? { at: editing.at } : undefined);
     closeSheets(); render(); toast(editing ? 'แก้การจองแล้ว' : 'จองห้องแล้ว');
   } catch (e) {
     toast(e && e.message || String(e));
-    if (e && e.code === 'conflict') { try { await S.refresh(); } catch (_) {} render(); }
+    /* reload, then keep the admin's typing but point the next save at the fresh version */
+    if (e && e.code === 'conflict') { try { await S.refresh(); } catch (_) {} if (editing) editing = S.get('bookings', editing.id) || editing; render(); }
   } finally { $('fSave').disabled = $('fSaveAnyway').disabled = false; }
 }
 async function deleteBooking() {
@@ -354,7 +360,7 @@ $('dsAdd').onclick = () => openForm(null, openDay.cur);
 function setTab(t) { document.querySelectorAll('#settings .stab').forEach(b => b.classList.toggle('on', b.dataset.t === t)); document.querySelectorAll('#settings .spane').forEach(p => p.hidden = p.dataset.p !== t); }
 function renderSettings() {
   const y = $('hYear').value || String(st.y), hs = ((S.get('holidays', y) || {}).days || []).slice().sort((a, b) => a.date < b.date ? -1 : 1);
-  $('hList').innerHTML = hs.map(h => `<div class="hrow" data-date="${h.date}"><span>${esc(thDate(h.date, true))} · ${esc(h.name)}</span><button>ลบ</button></div>`).join('') || '<div class="lfree">ยังไม่มีวันหยุดของปีนี้</div>';
+  $('hList').innerHTML = hs.map(h => `<div class="hrow" data-date="${esc(h.date)}"><span>${esc(thDate(h.date, true))} · ${esc(h.name)}</span><button>ลบ</button></div>`).join('') || '<div class="lfree">ยังไม่มีวันหยุดของปีนี้</div>';
   $('tList').innerHTML = teams().map(t => `<div class="trow" data-t="${esc(t)}"><span>${esc(t)}</span><button>ลบ</button></div>`).join('') || '<div class="lfree">ยังไม่มีรายชื่อทีม</div>';
 }
 async function saveHolidays(y, days) {

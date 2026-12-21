@@ -122,14 +122,39 @@
     return [b.room, b.from, b.to || b.from, w ? '' : b.start || '', w ? '' : b.end || '', b.topic || ''].join('|');
   }
   function labelOf(id) { for (var i = 0; i < TYPES.length; i++) if (TYPES[i].id === id) return TYPES[i].label; return id; }
-  function parseSheet(tsv, yearOverride) {
-    var lines = String(tsv || '').replace(/\r/g, '').split('\n'), year = null, i, j;
-    for (i = 0; i < Math.min(3, lines.length) && !year; i++) {
-      var ym = /(?:^|\D)(20\d\d)(?:\D|$)/.exec(lines[i]); if (ym) year = +ym[1];
+  /* Google Sheets copies cells holding a tab, a newline or a quote as "..." with "" for a quote: keep those in one cell */
+  function splitTSV(text) {
+    var t = String(text || ''), rows = [], row = [], cell = '', i = 0, n = t.length, atStart = true;
+    while (i < n) {
+      var ch = t[i];
+      if (atStart && ch === '"') {
+        i++;
+        while (i < n) {
+          if (t[i] === '"') { if (t[i + 1] === '"') { cell += '"'; i += 2; continue; } i++; break; }
+          cell += t[i++];
+        }
+        atStart = false; continue;
+      }
+      if (ch === '\t') { row.push(cell); cell = ''; atStart = true; i++; continue; }
+      if (ch === '\r' || ch === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; atStart = true; i += (ch === '\r' && t[i + 1] === '\n') ? 2 : 1; continue; }
+      cell += ch; atStart = false; i++;
     }
-    if (!year && yearOverride) year = +yearOverride;
+    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    return rows;
+  }
+  function normYear(y) {
+    y = +y; if (y >= 2400 && y <= 2700) y -= 543;   /* typed in Buddhist era */
+    if (!(y >= 2000 && y <= 2100)) throw new Error('ปีไม่ถูกต้อง · ใส่ปี ค.ศ. เช่น 2026 หรือ พ.ศ. เช่น 2569');
+    return y;
+  }
+  function parseSheet(tsv, yearOverride) {
+    var rows = splitTSV(tsv), year = null, i, j;
+    if (yearOverride) year = normYear(yearOverride);   /* a filled year field wins */
+    for (i = 0; i < Math.min(3, rows.length) && !year; i++) {
+      var ym = /(?:^|\D)(20\d\d)(?:\D|$)/.exec(rows[i].join('\t')); if (ym) year = +ym[1];
+    }
     if (!year) throw new Error('ไม่พบปีในข้อมูลที่วาง · ใส่ปี ค.ศ. ในช่องปี');
-    var rows = lines.map(function (l) { return l.split('\t'); }), hdr = -1, starts = [];
+    var hdr = -1, starts = [];
     for (i = 0; i < rows.length && hdr < 0; i++) {
       var st = [];
       for (j = 0; j < rows[i].length; j++) if (String(rows[i][j]).trim() === 'Day') st.push(j);
@@ -159,6 +184,8 @@
           if (tCell) raw.push({ b: { room: room, from: date, to: date, skip: 'none', allDay: false, start: '', end: '', type: typeOf(tCell).id, topic: tCell, team: guessTeam(tCell), note: '' }, issues: ['on-holiday', 'no-time'] });
           continue;
         }
+        /* a note typed in the Room cell instead of the room name = room closed that day */
+        if (roomCell && !/training\s*room/i.test(roomCell)) { closedRaw.push({ room: room, date: date, text: roomCell }); continue; }
         var s = parseTime(sCell), e = parseTime(eCell);
         if (sCell && !s && !e && !tCell) { closedRaw.push({ room: room, date: date, text: sCell }); continue; }
         if (!sCell && !eCell && !tCell && !note) continue;
@@ -197,7 +224,7 @@
   }
 
   var MRCore = {
-    parseTime: parseTime, parseSheet: parseSheet, bookingKey: bookingKey, guessTeam: guessTeam, labelOf: labelOf,
+    parseTime: parseTime, parseSheet: parseSheet, splitTSV: splitTSV, normYear: normYear, bookingKey: bookingKey, guessTeam: guessTeam, labelOf: labelOf,
     ROOMS: ROOMS, TYPES: TYPES, HOURS: HOURS,
     expandDates: expandDates, toMin: toMin, timesOverlap: timesOverlap, findClashes: findClashes,
     holidayHits: holidayHits, validate: validate, bookingsOn: bookingsOn, freeSlots: freeSlots,
