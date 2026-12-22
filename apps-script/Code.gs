@@ -15,7 +15,7 @@
    บัมพ์ทุกครั้งที่แก้ไฟล์นี้ · ถ้าหน้าเว็บเห็นเลขเก่ากว่าที่คาด จะเตือนให้ deploy ใหม่ */
 // บัมพ์เลขนี้ทุกครั้งที่แก้ไฟล์นี้ แล้วเช็คหลัง deploy ด้วย ?action=counts
 // (ถ้า counts คืนรายชื่อใบรับรองแทนตัวเลข = ยังเป็นตัวเก่าอยู่ ยังไม่ได้ deploy)
-var BACKEND_VERSION = '2026-12-17b';
+var BACKEND_VERSION = '2026-12-22a';
 
 var CACHE_SEC = 300;
 // 'round' = รุ่นที่ ณ ตอนส่งรายชื่อ (snapshot) — กันตารางอบรมเปลี่ยนแล้วรายชื่อเก่าย้ายรุ่นตาม
@@ -84,6 +84,7 @@ function doPost(e) {
     if (data.type === 'clear-cache')        return jsonOut(clearAllCacheReturn());
     if (data.type === 'ocr-image')          return ocrImage(data.imageBase64, data.filename, data.mimeType);
     if (data.type === 'ai-check-receipt')   return jsonOut(aiCheckReceipt(data.app, data.ids));
+    if (data.type === 'ai-read-holidays')   return jsonOut(aiReadHolidays(data.imageBase64, data.mimeType));
     return jsonOut({ ok: false, error: 'unknown type: ' + data.type });
   } catch (err) {
     return jsonOut({ ok: false, error: String(err) });
@@ -1623,6 +1624,125 @@ function aiCheckReceipt(app, ids) {
     var out = {
       ok: true, model: body.model || AI_RECEIPT_MODEL, at: new Date().toISOString(),
       receipts: (parsed.receipts || []).slice(0, ids.length),
+      usage: body.usage ? { input: body.usage.input_tokens || 0, output: body.usage.output_tokens || 0 } : null
+    };
+    try { cache.put(ck, JSON.stringify(out), 21600); } catch (e) {}
+    return out;
+  } catch (err) {
+    return { ok: false, error: String(err) };
+  }
+}
+
+/* =======================================================================
+   AI อ่านรูปประกาศวันหยุด (ปฏิทินประชุม Operations · แอดมินกด "เลือกรูป ให้ AI อ่าน")
+   · รับรูปเป็น base64 ตรง ๆ ไม่เก็บลง Drive · คืนรายการวันหยุดให้หน้าเว็บโชว์ให้ดู/แก้ก่อนบันทึกเอง
+   · ใช้ key และรุ่น AI เดียวกับตรวจใบเสร็จ · จำกัดวันละ AI_HOLIDAY_DAILY_CAP รูป · รูปเดิมซ้ำใช้ผลแคช 6 ชม.
+   ======================================================================= */
+var AI_HOLIDAY_DAILY_CAP = 50;
+var AI_HOLIDAY_MAX_B64 = 8000000;
+var AI_HOLIDAY_SYSTEM = [
+  'You read a photo or screenshot of a holiday announcement from a company in Thailand, usually a list or a calendar of company holidays for a year.',
+  'List every holiday date shown. For each one report:',
+  '- date: YYYY-MM-DD in the Gregorian calendar. Thai documents often use the Buddhist year (2570 = 2027, 70 = 2027); convert it. If the year is not printed next to the date, use the year in the heading of the announcement. If the date cannot be read with reasonable certainty, use null.',
+  '- name: the holiday name as printed, in Thai when it is printed in Thai.',
+  '- note: a short word printed with it that matters for a calendar, such as ชดเชย for a substitution day; empty string otherwise.',
+  'A holiday that spans several days becomes one entry per day, each with the same name. A substitution day is its own entry.',
+  'Report the dates in the order they appear. If the image is not a list or calendar of holidays, set is_holiday_list to false and return an empty list.'
+].join('\n');
+var AI_HOLIDAY_SCHEMA = {
+  type: 'object',
+  properties: {
+    is_holiday_list: { type: 'boolean' },
+    holidays: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          date: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+          name: { type: 'string' },
+          note: { type: 'string' }
+        },
+        required: ['date', 'name', 'note'],
+        additionalProperties: false
+      }
+    }
+  },
+  required: ['is_holiday_list', 'holidays'],
+  additionalProperties: false
+};
+
+function _aiValidDate(d) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || ''));
+  if (!m) return null;
+  var y = +m[1], mo = +m[2], da = +m[3];
+  if (y < 2000 || y > 2100 || mo < 1 || mo > 12 || da < 1 || da > new Date(y, mo, 0).getDate()) return null;
+  return m[0];
+}
+
+function aiReadHolidays(b64, mime) {
+  try {
+    b64 = String(b64 || '');
+    if (!b64) return { ok: false, error: 'no-image', message: 'ไม่มีรูป' };
+    if (b64.length > AI_HOLIDAY_MAX_B64) return { ok: false, error: 'too-big', message: 'รูปใหญ่เกินไป' };
+    if (['image/jpeg', 'image/png', 'image/webp', 'image/gif'].indexOf(mime) < 0) return { ok: false, error: 'not an image', message: 'ไฟล์นี้ไม่ใช่รูปภาพ' };
+    var key = PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY');
+    if (!key) return { ok: false, error: 'no-key', message: 'ยังไม่ได้ตั้ง ANTHROPIC_API_KEY ใน Script Properties ของ Apps Script' };
+
+    var cache = CacheService.getScriptCache();
+    var ck = 'aihol_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, b64)).slice(0, 40);
+    var hit = cache.get(ck);
+    if (hit) { var o = JSON.parse(hit); o.cached = true; return o; }
+
+    /* เพดานรายวันแยกจากตรวจใบเสร็จ · ล็อกแยก (user lock) เหตุผลเดียวกับ aiCheckReceipt */
+    var day = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyyMMdd');
+    var lock = LockService.getUserLock();
+    lock.waitLock(10000);
+    var props = PropertiesService.getScriptProperties();
+    try {
+      var used = Number(props.getProperty('AI_HOLIDAY_COUNT_' + day) || 0);
+      if (used >= AI_HOLIDAY_DAILY_CAP) return { ok: false, error: 'daily-cap', message: 'วันนี้ให้ AI อ่านรูปวันหยุดครบ ' + AI_HOLIDAY_DAILY_CAP + ' รูปแล้ว ลองใหม่พรุ่งนี้' };
+      props.setProperty('AI_HOLIDAY_COUNT_' + day, String(used + 1));
+    } finally { lock.releaseLock(); }
+
+    var res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: {
+        'x-api-key': key,
+        'anthropic-version': '2026-10-21',
+        'anthropic-beta': 'server-side-fallback-2026-07-01'
+      },
+      payload: JSON.stringify({
+        model: AI_RECEIPT_MODEL,
+        max_tokens: 16000,
+        fallbacks: 'default',
+        system: AI_HOLIDAY_SYSTEM,
+        output_config: { effort: 'medium', format: { type: 'json_schema', schema: AI_HOLIDAY_SCHEMA } },
+        messages: [{ role: 'user', content: [
+          { type: 'image', source: { type: 'base64', media_type: mime, data: b64 } },
+          { type: 'text', text: 'List the holidays in this image.' }
+        ] }]
+      }),
+      muteHttpExceptions: true
+    });
+    var code = res.getResponseCode(), body = {};
+    try { body = JSON.parse(res.getContentText()); } catch (e) { body = {}; }
+    if (code !== 200) {
+      var em = (body && body.error && body.error.message) || ('HTTP ' + code);
+      return { ok: false, error: 'api', message: 'AI ตอบกลับผิดพลาด: ' + em };
+    }
+    if (body.stop_reason === 'refusal') return { ok: false, error: 'refusal', message: 'AI ไม่อ่านรูปนี้ ให้เพิ่มวันหยุดเอง' };
+    if (body.stop_reason === 'max_tokens') return { ok: false, error: 'max_tokens', message: 'AI ตอบไม่จบ ลองใหม่อีกครั้ง' };
+    var text = '';
+    (body.content || []).forEach(function (b) { if (b && b.type === 'text') text += b.text; });
+    var parsed;
+    try { parsed = JSON.parse(text); } catch (e) { return { ok: false, error: 'parse', message: 'อ่านคำตอบของ AI ไม่ได้ ลองใหม่อีกครั้ง' }; }
+    var list = (parsed.holidays || []).slice(0, 400).map(function (h) {
+      return { date: _aiValidDate(h && h.date), name: String((h && h.name) || '').trim().slice(0, 80), note: String((h && h.note) || '').trim().slice(0, 40) };
+    });
+    var out = {
+      ok: true, model: body.model || AI_RECEIPT_MODEL, at: new Date().toISOString(),
+      is_holiday_list: parsed.is_holiday_list !== false, holidays: list,
       usage: body.usage ? { input: body.usage.input_tokens || 0, output: body.usage.output_tokens || 0 } : null
     };
     try { cache.put(ck, JSON.stringify(out), 21600); } catch (e) {}
