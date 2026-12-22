@@ -894,6 +894,7 @@ select,.tabs2 select,.main>.head select{padding-top:0!important;padding-bottom:6
 .app .nav .tab[data-k="rpt"] .ic{color:#14935a!important}.app .nav .tab[data-k="limits"] .ic{color:#e0a21a!important}
 .app .nav .tab[aria-selected="true"] .ic{color:#fff!important}
 @media(max-width:899px){.app:not(.app-br) .nav .tab .ic{display:none}}
+.lai-modal{max-width:760px;width:calc(100vw - 24px)}.lai-row{display:grid;grid-template-columns:24px minmax(0,1fr) 110px 150px 140px;gap:10px;align-items:center;padding:10px 4px;border-top:1px solid #eef0f4}.lai-row input[type=checkbox]{width:18px;height:18px}.lai-b b{display:block}.lai-b small{display:block;color:#8a93a0;font-size:12px}.lai-sel{margin-top:4px;width:100%;max-width:260px;padding:6px 8px;border:1px solid #d5dbe3;border-radius:8px;font:inherit;font-size:13px}.lai-old{color:#4b5563;font-size:13.5px;text-align:right}.lai-old small{color:#8a93a0;margin-right:4px}.lai-new{display:flex;align-items:center;gap:6px}.lai-new input{width:100%;padding:8px 10px;border:1px solid #d5dbe3;border-radius:8px;font:inherit;text-align:right}.lai-tag{font-size:12.5px;font-weight:700;border-radius:999px;padding:3px 10px;justify-self:start}.lai-tag.chg{background:#fff4ec;color:#b23a10}.lai-tag.same{background:#f1f3f6;color:#6b7280}.lai-tag.bad{background:#fdecec;color:#b42318}@media(max-width:640px){.lai-row{grid-template-columns:24px minmax(0,1fr) 120px;grid-template-areas:'c b b' '. o n' '. t t'}.lai-row>input{grid-area:c}.lai-b{grid-area:b}.lai-old{grid-area:o;text-align:left}.lai-new{grid-area:n}.lai-tag{grid-area:t}}
 </style>
 </head>
 <body>
@@ -2427,7 +2428,7 @@ function adminBranches(body,r){
   body.innerHTML=`<div class="head"><h1>วงเงินสาขา & ผู้รับเงิน</h1><span class="sp"></span>
       <span class="sbox" style="min-width:260px;max-width:300px">${mi("search",18)}<input id="lq" value="${esc(F.q)}" placeholder="ค้นหาสาขา รหัส หรือชื่อ"></span></div>
     <div class="lmain"><aside class="glass-card lside" id="lside"></aside>
-      <div style="min-width:0;display:flex;flex-direction:column;gap:14px"><div id="reqs" class="rqlist"></div><details class="pw-card pw-hist" id="phist" style="display:none"><summary class="pw-ht" style="cursor:pointer"></summary><div id="phl"></div></details><div class="glass-card"><div class="bc tabs2" style="padding:14px 18px;border-bottom:1px solid #eef0f4">${brandChips()}<span class="sp"></span><span class="muted" id="lpend" style="font-size:13.5px"></span><button class="tbtn pri" id="lall" disabled>บันทึกทั้งหมด</button></div><div id="out"></div></div></div></div>`;
+      <div style="min-width:0;display:flex;flex-direction:column;gap:14px"><div id="reqs" class="rqlist"></div><details class="pw-card pw-hist" id="phist" style="display:none"><summary class="pw-ht" style="cursor:pointer"></summary><div id="phl"></div></details><div class="glass-card"><div class="bc tabs2" style="padding:14px 18px;border-bottom:1px solid #eef0f4">${brandChips()}<span class="sp"></span><span class="muted" id="lpend" style="font-size:13.5px"></span>${can("manage-limits")?`<button class="tbtn" id="laiBtn" type="button">✨ AI อ่านวงเงินจากรูป</button><input type="file" id="laiFile" accept="image/*" multiple hidden>`:""}<button class="tbtn pri" id="lall" disabled>บันทึกทั้งหมด</button></div><div id="out"></div></div></div></div>`;
   const all=Branches.list(), out=$("#out",body), side=$("#lside",body);
   const PEND=(window._limPend=window._limPend||{});
   const limitsNow=()=>CFG().limits||{};
@@ -2477,6 +2478,75 @@ function adminBranches(body,r){
       codes.forEach(c=>{ const v=PEND[c]; if(v>0) limits[c]=v; else delete limits[c]; });
       await saveCfg({limits}); codes.forEach(c=>delete PEND[c]); toast("บันทึกวงเงิน "+codes.length+" สาขาแล้ว"); }
     catch(err){ toast(err.message||"บันทึกไม่สำเร็จ"); } draw(); };
+  /* AI อ่านวงเงินจากรูป (หลายรูปได้): จับคู่กับทะเบียนสาขา → ให้ตรวจ/แก้ → ใส่เป็นรายการที่แก้ค้างไว้ · ผู้ดูแลกด "บันทึกทั้งหมด" เอง */
+  const laiB=$("#laiBtn",body), laiF=$("#laiFile",body);
+  if(laiB&&laiF){
+    laiB.onclick=()=>laiF.click();
+    laiF.onchange=async e=>{ const files=[...e.target.files]; e.target.value=""; if(!files.length) return;
+      const hint=all.map(b=>({code:b.code,name:b.name})), got={}, extra=[], errs=[];
+      laiB.disabled=true;
+      try{
+        for(let i=0;i<files.length;i++){
+          laiB.textContent="AI กำลังอ่านรูป "+(i+1)+"/"+files.length+"…";
+          let res;
+          try{ const url=await HubMod.compressImage(files[i],1800,1400000);
+            res=await S._post({type:"ai-read-limits",imageBase64:url.split(",")[1],mimeType:"image/jpeg",branches:hint}); }
+          catch(err){ errs.push("รูป "+(i+1)+": "+(err.message||"ส่งรูปไม่สำเร็จ")); continue; }
+          if(!res||!res.ok){ if(res&&/^unknown type/.test(res.error||"")){ errs.length=0; errs.push("ระบบ AI อ่านวงเงินยังไม่พร้อม: ต้องวาง Code.gs ใหม่แล้ว deploy ก่อน"); break; }
+            errs.push("รูป "+(i+1)+": "+((res&&(res.message||res.error))||"AI อ่านไม่สำเร็จ")); continue; }
+          (res.rows||[]).forEach(x=>{ const b=laiMatch(x); if(b) got[b.code]={b,amount:x.amount,read:x.name||x.code}; else extra.push({b:null,amount:x.amount,read:x.name||x.code}); });
+        }
+      } finally { laiB.disabled=false; laiB.textContent="✨ AI อ่านวงเงินจากรูป"; }
+      const rows=Object.values(got).concat(extra);
+      if(!rows.length){ toast(errs[0]||"AI ไม่เจอวงเงินสาขาในรูป"); return; }
+      if(errs.length) toast(errs.join(" · "));
+      laiReview(rows);
+    };
+  }
+  const laiNorm=t=>String(t||"").toLowerCase().replace(/สาขา/g,"").replace(/[\s.\-_()]/g,"");
+  function laiMatch(x){
+    const c=String(x.code||"").trim();
+    if(c){ const b=all.find(b=>b.code===c); if(b) return b; }
+    const n=laiNorm(x.name); if(!n) return null;
+    const eq=all.filter(b=>laiNorm(b.name)===n||laiNorm(b.code+b.name)===n); if(eq.length===1) return eq[0];
+    const part=all.filter(b=>{ const bn=laiNorm(b.name); return bn&&(n.includes(bn)||bn.includes(n)); }); return part.length===1?part[0]:null;
+  }
+  function laiReview(rows){
+    const box=document.createElement("div"); box.className="lai";
+    box.innerHTML=`<div class="muted" style="margin-bottom:10px">ติ๊กสาขาที่จะเปลี่ยน แก้ยอดได้ แล้วกด “นำไปใส่ตาราง” · ยังไม่บันทึกจนกว่าจะกด “บันทึกทั้งหมด”</div>`;
+    const opts=`<option value="">เลือกสาขา…</option>`+all.map(b=>`<option value="${esc(b.code)}">${esc(b.code)} ${esc(b.name)}</option>`).join("");
+    const items=rows.map(x=>{
+      const row=document.createElement("div"); row.className="lai-row";
+      row.innerHTML=`<input type="checkbox" aria-label="ใช้แถวนี้"><div class="lai-b"></div><div class="lai-old"></div><div class="lai-new"><input type="number" min="0" step="1" inputmode="decimal" placeholder="0"> <span>บาท</span></div><div class="lai-tag"></div>`;
+      const cb=row.querySelector("input[type=checkbox]"), inp=row.querySelector("input[type=number]"), info=row.querySelector(".lai-b"), old=row.querySelector(".lai-old"), tag=row.querySelector(".lai-tag");
+      const it={x,row,cb,inp,code:x.b?x.b.code:""};
+      if(x.b) info.innerHTML=`<b>${esc(x.b.code)} ${esc(x.b.name)}</b>${laiNorm(x.read)&&laiNorm(x.read)!==laiNorm(x.b.name)&&x.read!==x.b.code?`<small>ในรูป: ${esc(x.read)}</small>`:""}`;
+      else { info.innerHTML=`<b>${esc(x.read||"-")}</b><select class="lai-sel">${opts}</select>`; info.querySelector("select").onchange=ev=>{ it.code=ev.target.value; upd(true); }; }
+      inp.value=x.amount!=null&&x.amount>0?String(x.amount):"";
+      const upd=auto=>{
+        const b=all.find(b=>b.code===it.code), cur=b?effLim(b):0, v=Number(inp.value)||0;
+        old.innerHTML=b?`<small>เดิม</small> ${cur?baht(cur):"—"}`:"";
+        const t=!it.code?["bad","หาสาขาไม่เจอ · เลือกเอง"]:!v?["bad","อ่านยอดไม่ได้ · ใส่เอง"]:v===cur?["same","เท่าเดิม"]:["chg","เปลี่ยน"];
+        tag.className="lai-tag "+t[0]; tag.textContent=t[1];
+        if(auto) cb.checked=!!(it.code&&v>0&&v!==cur);
+        if(!it.code||!v) cb.checked=false;
+        count();
+      };
+      inp.addEventListener("input",()=>upd(true)); cb.addEventListener("change",()=>{ if(cb.checked&&(!it.code||!(Number(inp.value)>0))){ cb.checked=false; toast("เลือกสาขาและใส่ยอดก่อน"); } count(); });
+      it.upd=upd; box.appendChild(row); return it;
+    });
+    const pick=()=>items.filter(it=>it.cb.checked&&it.code&&Number(it.inp.value)>0);
+    let saveBtn=null;
+    function count(){ if(saveBtn){ const n=pick().length; saveBtn.textContent="นำไปใส่ตาราง ("+n+")"; saveBtn.disabled=!n; } }
+    const m=modal("AI อ่านวงเงินจากรูป · "+rows.length+" รายการ",box,async()=>{
+      const sel=pick(); if(!sel.length) throw new Error("ยังไม่ได้ติ๊กสาขา");
+      sel.forEach(it=>{ PEND[it.code]=Math.max(0,Number(it.inp.value)||0); });
+      draw(); toast("ใส่วงเงิน "+sel.length+" สาขาในตารางแล้ว · กด “บันทึกทั้งหมด” เพื่อบันทึก");
+    },"นำไปใส่ตาราง");
+    m.querySelector(".modal").classList.add("lai-modal");
+    saveBtn=m.querySelector(".modal-foot .btn:not(.ghost)");
+    items.forEach(it=>it.upd(true));
+  }
   /* ผู้รับเงิน: คำขอจากสาขา → ผู้ดูแลกด "รับทราบ" ก็เปลี่ยนให้เลย · ผู้ดูแลแก้เองได้ทันที */
   const drawReqs=()=>{
     const rq=$("#reqs",body); if(!rq) return;

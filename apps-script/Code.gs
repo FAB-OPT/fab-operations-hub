@@ -15,7 +15,7 @@
    บัมพ์ทุกครั้งที่แก้ไฟล์นี้ · ถ้าหน้าเว็บเห็นเลขเก่ากว่าที่คาด จะเตือนให้ deploy ใหม่ */
 // บัมพ์เลขนี้ทุกครั้งที่แก้ไฟล์นี้ แล้วเช็คหลัง deploy ด้วย ?action=counts
 // (ถ้า counts คืนรายชื่อใบรับรองแทนตัวเลข = ยังเป็นตัวเก่าอยู่ ยังไม่ได้ deploy)
-var BACKEND_VERSION = '2026-12-22a';
+var BACKEND_VERSION = '2026-12-22b';
 
 var CACHE_SEC = 300;
 // 'round' = รุ่นที่ ณ ตอนส่งรายชื่อ (snapshot) — กันตารางอบรมเปลี่ยนแล้วรายชื่อเก่าย้ายรุ่นตาม
@@ -85,6 +85,7 @@ function doPost(e) {
     if (data.type === 'ocr-image')          return ocrImage(data.imageBase64, data.filename, data.mimeType);
     if (data.type === 'ai-check-receipt')   return jsonOut(aiCheckReceipt(data.app, data.ids));
     if (data.type === 'ai-read-holidays')   return jsonOut(aiReadHolidays(data.imageBase64, data.mimeType));
+    if (data.type === 'ai-read-limits')     return jsonOut(aiReadLimits(data.imageBase64, data.mimeType, data.branches));
     return jsonOut({ ok: false, error: 'unknown type: ' + data.type });
   } catch (err) {
     return jsonOut({ ok: false, error: String(err) });
@@ -1743,6 +1744,127 @@ function aiReadHolidays(b64, mime) {
     var out = {
       ok: true, model: body.model || AI_RECEIPT_MODEL, at: new Date().toISOString(),
       is_holiday_list: parsed.is_holiday_list !== false, holidays: list,
+      usage: body.usage ? { input: body.usage.input_tokens || 0, output: body.usage.output_tokens || 0 } : null
+    };
+    try { cache.put(ck, JSON.stringify(out), 21600); } catch (e) {}
+    return out;
+  } catch (err) {
+    return { ok: false, error: String(err) };
+  }
+}
+
+/* =======================================================================
+   AI อ่านวงเงินสาขาจากรูป (เบิกเงินประชุมร้าน · หน้า "วงเงินสาขา & ผู้รับเงิน")
+   · รับรูปเป็น base64 ตรง ๆ ไม่เก็บลง Drive · คืนรายการ สาขา + ยอด ให้หน้าเว็บโชว์ให้ตรวจก่อน
+   · หน้าเว็บส่งทะเบียนสาขาของฮับ (รหัส + ชื่อ) มาให้ AI ใช้จับคู่ · AI ไม่บันทึกอะไรเอง
+   · ใช้ key และรุ่น AI เดียวกับตรวจใบเสร็จ · จำกัดวันละ AI_LIMITS_DAILY_CAP รูป · รูปเดิมซ้ำใช้ผลเดิม
+   ======================================================================= */
+var AI_LIMITS_DAILY_CAP = 60;
+var AI_LIMITS_SYSTEM = [
+  'You read a photo, scan or screenshot that lists a meeting budget (วงเงิน) for restaurant branches in Thailand. It can be any layout: a table, a memo, a chat message, a spreadsheet screenshot.',
+  'Report one row per branch that has an amount. For each row:',
+  '- code: the branch code. Use the code printed in the image; if none is printed and the branch clearly matches one entry in the branch list you are given, use that code; otherwise an empty string.',
+  '- name: the branch name as printed (Thai as printed). If only a code is printed, use the name from the branch list for that code.',
+  '- amount: the budget for that branch in baht as a plain number (3,000.50 -> 3000.5). null if it cannot be read.',
+  'Skip totals, subtotals, headings, dates and anything that is not one branch. If a single amount is stated for a whole brand or for all branches, report one row per branch of the given list that it covers.',
+  'If the image does not list branch budgets at all, set is_limit_list to false and return an empty list.'
+].join('\n');
+var AI_LIMITS_SCHEMA = {
+  type: 'object',
+  properties: {
+    is_limit_list: { type: 'boolean' },
+    rows: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          code: { type: 'string' },
+          name: { type: 'string' },
+          amount: { anyOf: [{ type: 'number' }, { type: 'null' }] }
+        },
+        required: ['code', 'name', 'amount'],
+        additionalProperties: false
+      }
+    }
+  },
+  required: ['is_limit_list', 'rows'],
+  additionalProperties: false
+};
+
+function aiReadLimits(b64, mime, branches) {
+  try {
+    b64 = String(b64 || '');
+    if (!b64) return { ok: false, error: 'no-image', message: 'ไม่มีรูป' };
+    if (b64.length > AI_HOLIDAY_MAX_B64) return { ok: false, error: 'too-big', message: 'รูปใหญ่เกินไป' };
+    if (['image/jpeg', 'image/png', 'image/webp', 'image/gif'].indexOf(mime) < 0) return { ok: false, error: 'not an image', message: 'ไฟล์นี้ไม่ใช่รูปภาพ' };
+    var key = PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY');
+    if (!key) return { ok: false, error: 'no-key', message: 'ยังไม่ได้ตั้ง ANTHROPIC_API_KEY ใน Script Properties ของ Apps Script' };
+
+    /* ทะเบียนสาขาที่หน้าเว็บส่งมา: เก็บแค่รหัส + ชื่อ และจำกัดขนาด */
+    var list = (Array.isArray(branches) ? branches : []).slice(0, 400).map(function (b) {
+      return String((b && b.code) || '').replace(/[^\w-]/g, '').slice(0, 12) + ' ' + String((b && b.name) || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    }).filter(function (l) { return l.trim(); });
+    var hint = list.length ? 'Branch list (code name):\n' + list.join('\n') : 'No branch list was given.';
+
+    var cache = CacheService.getScriptCache();
+    var ck = 'ailim_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, b64 + '|' + hint)).slice(0, 40);
+    var hit = cache.get(ck);
+    if (hit) { var o = JSON.parse(hit); o.cached = true; return o; }
+
+    var day = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyyMMdd');
+    var lock = LockService.getUserLock();
+    lock.waitLock(10000);
+    var props = PropertiesService.getScriptProperties();
+    try {
+      var used = Number(props.getProperty('AI_LIMITS_COUNT_' + day) || 0);
+      if (used >= AI_LIMITS_DAILY_CAP) return { ok: false, error: 'daily-cap', message: 'วันนี้ให้ AI อ่านรูปวงเงินครบ ' + AI_LIMITS_DAILY_CAP + ' รูปแล้ว พรุ่งนี้ลองใหม่ หรือแก้ตัวเลขเอง' };
+      props.setProperty('AI_LIMITS_COUNT_' + day, String(used + 1));
+    } finally { lock.releaseLock(); }
+
+    var res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: {
+        'x-api-key': key,
+        'anthropic-version': '2026-10-21',
+        'anthropic-beta': 'server-side-fallback-2026-07-01'
+      },
+      payload: JSON.stringify({
+        model: AI_RECEIPT_MODEL,
+        max_tokens: 16000,
+        fallbacks: 'default',
+        system: AI_LIMITS_SYSTEM,
+        output_config: { effort: 'medium', format: { type: 'json_schema', schema: AI_LIMITS_SCHEMA } },
+        messages: [{ role: 'user', content: [
+          { type: 'image', source: { type: 'base64', media_type: mime, data: b64 } },
+          { type: 'text', text: hint + '\n\nList the branch budgets in this image.' }
+        ] }]
+      }),
+      muteHttpExceptions: true
+    });
+    var code = res.getResponseCode(), body = {};
+    try { body = JSON.parse(res.getContentText()); } catch (e) { body = {}; }
+    if (code !== 200) {
+      var em = (body && body.error && body.error.message) || ('HTTP ' + code);
+      return { ok: false, error: 'api', message: 'AI ตอบกลับผิดพลาด: ' + em };
+    }
+    if (body.stop_reason === 'refusal') return { ok: false, error: 'refusal', message: 'AI ไม่อ่านรูปนี้ ให้แก้วงเงินเอง' };
+    if (body.stop_reason === 'max_tokens') return { ok: false, error: 'max_tokens', message: 'AI ตอบไม่จบ ลองใหม่อีกครั้ง' };
+    var text = '';
+    (body.content || []).forEach(function (b) { if (b && b.type === 'text') text += b.text; });
+    var parsed;
+    try { parsed = JSON.parse(text); } catch (e) { return { ok: false, error: 'parse', message: 'อ่านคำตอบของ AI ไม่ได้ ลองใหม่อีกครั้ง' }; }
+    var rows = [];
+    (parsed.rows || []).slice(0, 600).forEach(function (r) {
+      var c = String((r && r.code) || '').trim().slice(0, 12), n = String((r && r.name) || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      var a = r && typeof r.amount === 'number' && isFinite(r.amount) ? Math.round(r.amount * 100) / 100 : null;
+      if (!c && !n) return;
+      if (a !== null && a < 0) return;
+      rows.push({ code: c, name: n, amount: a });
+    });
+    var out = {
+      ok: true, model: body.model || AI_RECEIPT_MODEL, at: new Date().toISOString(),
+      is_limit_list: parsed.is_limit_list !== false, rows: rows,
       usage: body.usage ? { input: body.usage.input_tokens || 0, output: body.usage.output_tokens || 0 } : null
     };
     try { cache.put(ck, JSON.stringify(out), 21600); } catch (e) {}
