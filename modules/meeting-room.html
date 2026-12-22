@@ -11,6 +11,7 @@
 <style>
 body{font-family:'Sarabun',system-ui,sans-serif}
 body.ro .edit-only{display:none!important}
+.field label .opt{font-weight:500;color:var(--text3);font-size:.92em}
 .wrap{max-width:1240px;margin:0 auto;padding:16px 16px 90px}
 .bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 .mnav{display:flex;align-items:center;gap:6px}
@@ -235,8 +236,8 @@ body:not(.ro) .tbar{cursor:copy}
         <div class="field"><label for="fEnd">เวลาจบ</label><input type="time" id="fEnd" step="900"></div>
       </div>
       <div class="field"><label>ประเภท</label><div class="tchips" id="fType"></div></div>
-      <div class="field"><label for="fTopic">เรื่อง</label><input type="text" id="fTopic" maxlength="120" placeholder="เช่น อบรมพนักงานใหม่"></div>
-      <div class="field"><label for="fTeam">ทีมที่ใช้ห้อง</label><input type="text" id="fTeam" list="teamList" maxlength="60" placeholder="เลือกหรือพิมพ์ชื่อทีม"><datalist id="teamList"></datalist></div>
+      <div class="field"><label for="fTopic">เรื่อง <span class="opt">ไม่บังคับ</span></label><input type="text" id="fTopic" maxlength="120" placeholder="เช่น อบรมพนักงานใหม่"></div>
+      <div class="field"><label for="fTeam">ทีมที่ใช้ห้อง <span class="opt">ไม่บังคับ</span></label><input type="text" id="fTeam" list="teamList" maxlength="60" placeholder="เลือกหรือพิมพ์ชื่อทีม"><datalist id="teamList"></datalist></div>
       <div class="field"><label for="fNote">หมายเหตุ</label><textarea id="fNote" maxlength="300"></textarea></div>
       <div class="ferr" id="fErr"></div>
       <div class="fwarn" id="fWarn" hidden><b>มีรายการที่ต้องดูก่อนบันทึก</b><div id="fWarnList"></div><button class="btn" id="fSaveAnyway">บันทึกต่อ</button></div>
@@ -270,7 +271,7 @@ body:not(.ro) .tbar{cursor:copy}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.53.0/dist/umd/supabase.js"></script>
 <script src="hub-sync.js?v=20261214a"></script>
 <script src="hub-docstore.js?v=20261215a"></script>
-<script src="meeting-room-core.js?v=20261221a"></script>
+<script src="meeting-room-core.js?v=20261222a"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -288,6 +289,8 @@ const mondayOf = d => C.addDays(d, -((C.dow(d) + 6) % 7));
 const st = { y: T.getFullYear(), m: T.getMonth(), wk: mondayOf(todayStr), room: 'all', view: 'week' };
 
 const typeOf = id => C.TYPES.find(t => t.id === id) || C.TYPES[6];
+/* ชื่อที่โชว์: ประเภทก่อน แล้วเรื่องกับทีม (เรื่องและทีมไม่บังคับใส่) */
+const bkLabel = b => [typeOf(b.type).label, b.topic, b.team].map(x => String(x || '').trim()).filter(Boolean).join(' · ');
 const roomOf = id => C.ROOMS.find(r => r.id === id) || C.ROOMS[0];
 function allBookings() { return S.all('bookings') || []; }
 function holidays() { return (S.all('holidays') || []).flatMap(h => (h.days || []).map(d => ({ date: d.date, name: d.name }))); }
@@ -310,7 +313,7 @@ function nowMin() { const n = new Date(); return n.getHours() * 60 + n.getMinute
 function bar(list, warn, ds) {
   const segs = list.map(b => {
     const l = whole(b) ? 0 : pct(C.toMin(b.start)), r = whole(b) ? 100 : pct(C.toMin(b.end));
-    return `<i class="tseg${b.type === 'closed' ? ' closed' : ''}" data-id="${esc(b.id)}" style="left:${l}%;width:${Math.max(1.5, r - l)}%;background:${typeOf(b.type).color}" title="${esc(timeText(b) + ' ' + b.topic + (b.team ? ' · ' + b.team : ''))}">${warn.has(b.id) ? '⚠ ' : ''}${esc(whole(b) ? b.topic : b.start + ' ' + b.topic)}</i>`;
+    return `<i class="tseg${b.type === 'closed' ? ' closed' : ''}" data-id="${esc(b.id)}" style="left:${l}%;width:${Math.max(1.5, r - l)}%;background:${typeOf(b.type).color}" title="${esc(timeText(b) + ' ' + bkLabel(b) + (b.note ? ' · ' + b.note : ''))}">${warn.has(b.id) ? '⚠ ' : ''}${esc(whole(b) ? bkLabel(b) : b.start + ' ' + bkLabel(b))}</i>`;
   }).join('');
   const m = nowMin(), now = ds === todayStr && m >= H0 && m <= H1 ? `<b class="tnow" style="left:${pct(m)}%"></b>` : '';
   return `<div class="tbar">${segs}${now}</div>`;
@@ -385,7 +388,7 @@ function drawPanel() {
   $('wNow').textContent = new Date().toTimeString().slice(0, 5) + ' น.';
   $('wSt').innerHTML = C.ROOMS.map(r => {
     const { cur, next } = roomNow(today.filter(b => b.room === r.id));
-    const sd = cur ? (whole(cur) ? 'ทั้งวัน' : 'ถึง ' + esc(cur.end)) + ' · ' + esc(cur.topic) : next ? 'ว่างถึง ' + esc(next.start) + ' · ถัดไป ' + esc(next.topic) : 'ว่างถึง 18:00';
+    const sd = cur ? (whole(cur) ? 'ทั้งวัน' : 'ถึง ' + esc(cur.end)) + ' · ' + esc(bkLabel(cur)) : next ? 'ว่างถึง ' + esc(next.start) + ' · ถัดไป ' + esc(bkLabel(next)) : 'ว่างถึง 18:00';
     return `<div data-room="${r.id}"><div class="rn">${esc(r.short)}</div><div class="sv"><i style="background:${cur ? 'var(--gold)' : 'var(--green)'}"></i>${cur ? 'ใช้อยู่' : 'ว่าง'}</div><div class="sd">${sd}</div></div>`;
   }).join('');
   document.querySelectorAll('#tl .tday').forEach(d => d.classList.toggle('sel', WIDE.matches && d.dataset.date === panelDay));
@@ -393,7 +396,7 @@ function drawPanel() {
   const ds = panelDay, list = C.bookingsOn(allBookings(), ds, hs), hn = holidayName(ds);
   const rooms = C.ROOMS.map(r => {
     const rl = list.filter(b => b.room === r.id), warn = clashIds(rl);
-    const rows = rl.map(b => ({ k: whole(b) ? '' : b.start, h: `<div class="wrow" data-id="${esc(b.id)}"><b>${esc(timeText(b))}</b><span>${warn.has(b.id) ? '⚠ ' : ''}<span class="dot" style="background:${typeOf(b.type).color}"></span>${esc(b.topic)}<div class="mt">${esc(b.team)} · ${esc(typeOf(b.type).label)}${b.note ? ' · ' + esc(b.note) : ''}</div></span></div>` }))
+    const rows = rl.map(b => ({ k: whole(b) ? '' : b.start, h: `<div class="wrow" data-id="${esc(b.id)}"><b>${esc(timeText(b))}</b><span>${warn.has(b.id) ? '⚠ ' : ''}<span class="dot" style="background:${typeOf(b.type).color}"></span>${esc(bkLabel(b))}${b.note ? `<div class="mt">${esc(b.note)}</div>` : ''}</span></div>` }))
       .concat(C.freeSlots(rl).map(f => ({ k: f.start, h: `<div class="wrow wfree"><b>ว่าง</b><span>${f.start}-${f.end}</span></div>` })))
       .sort((a, b) => a.k < b.k ? -1 : a.k > b.k ? 1 : 0);
     return `<div class="wroom" data-room="${r.id}"><b class="rt">${esc(r.label)}</b>${bar(rl, warn, ds)}${rows.map(x => x.h).join('')}</div>`;
@@ -408,7 +411,7 @@ function openDay(ds) {
   $('dsTitle').textContent = thDate(ds, true);
   $('dsBody').innerHTML = (hn ? `<div class="hbanner">วันหยุด: ${esc(hn)}</div>` : '') + C.ROOMS.map(r => {
     const rl = list.filter(b => b.room === r.id), warn = clashIds(rl);
-    const rows = rl.map(b => ({ k: b.allDay || b.type === 'closed' ? '' : b.start, h: `<div class="slot" data-id="${esc(b.id)}"><b>${esc(timeText(b))}</b><span>${warn.has(b.id) ? '⚠ ' : ''}<span class="dot" style="background:${typeOf(b.type).color}"></span>${esc(b.topic)}<div class="mt">${esc(b.team)} · ${esc(typeOf(b.type).label)}${b.note ? ' · ' + esc(b.note) : ''}</div></span></div>` }))
+    const rows = rl.map(b => ({ k: b.allDay || b.type === 'closed' ? '' : b.start, h: `<div class="slot" data-id="${esc(b.id)}"><b>${esc(timeText(b))}</b><span>${warn.has(b.id) ? '⚠ ' : ''}<span class="dot" style="background:${typeOf(b.type).color}"></span>${esc(bkLabel(b))}${b.note ? `<div class="mt">${esc(b.note)}</div>` : ''}</span></div>` }))
       .concat(C.freeSlots(rl).map(f => ({ k: f.start, h: `<div class="free"><b>ว่าง</b><span>${f.start}-${f.end}</span></div>` })))
       .sort((a, b) => a.k < b.k ? -1 : a.k > b.k ? 1 : 0);
     return `<div class="droom" data-room="${r.id}"><h5>${esc(r.label)}</h5>${rows.map(x => x.h).join('') || '<div class="lfree">-</div>'}</div>`;
@@ -457,7 +460,7 @@ async function saveForm(force) {
   if (!force) {
     const hs = holidaySet(), cl = C.findClashes(d, allBookings(), hs), hh = C.holidayHits(d, holidays());
     if (cl.length || hh.length) {
-      $('fWarnList').innerHTML = '<ul>' + cl.map(c => `<li>ชนกับ "${esc(c.topic)}" ${esc(thDate(c.date))} ${c.allDay ? 'ทั้งวัน' : esc(c.start + '-' + c.end)}</li>`).join('') +
+      $('fWarnList').innerHTML = '<ul>' + cl.map(c => `<li>ชนกับ "${esc(bkLabel(allBookings().find(x => x.id === c.id) || c))}" ${esc(thDate(c.date))} ${c.allDay ? 'ทั้งวัน' : esc(c.start + '-' + c.end)}</li>`).join('') +
         hh.map(h => `<li>ตรงวันหยุด ${esc(h.name)} (${esc(thDate(h.date))})</li>`).join('') + '</ul>';
       $('fWarn').hidden = false; return;
     }

@@ -68,8 +68,6 @@
       else if (toMin(b.end) <= toMin(b.start)) e.push('เวลาจบต้องหลังเวลาเริ่ม');
     }
     if (!b.type) e.push('เลือกประเภท');
-    if (!String(b.topic || '').trim()) e.push('ใส่เรื่อง');
-    if (!String(b.team || '').trim()) e.push('ใส่ทีมที่ใช้ห้อง');
     return e;
   }
   function bookingsOn(bookings, date, holidaySet) {
