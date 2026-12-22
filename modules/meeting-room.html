@@ -12,11 +12,12 @@
 /* header: same look as the Ops calendar header */
 .topbar{background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none;border-bottom:1px solid #dfe3e9;min-height:76px;padding:12px 28px}
 .topbar .brand{gap:12px}
-.topbar .mark{width:42px;height:42px;border-radius:11px;background:#f05b24;display:grid;place-items:center;flex:0 0 auto}
-.topbar .mark svg{width:23px;height:23px;stroke:#fff;stroke-width:2}
-.topbar .t-title{font-size:21px;font-weight:700;letter-spacing:0;line-height:1.25;color:#131313}
+.hdmark{width:46px;height:46px;border-radius:12px;background:#f05b24;display:grid;place-items:center;flex:0 0 auto;overflow:hidden}
+.hdmark svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.hdmark.has-img{background:none;border-radius:0}.hdmark img{width:100%;height:100%;object-fit:contain;display:block}
+.topbar .t-title{font-size:21px;font-weight:700;letter-spacing:0;line-height:1.25;color:#131313;white-space:normal;overflow:visible}
 .topbar .t-sub{font-size:13px;color:#697383;margin-top:0}
-@media(max-width:760px){.topbar{min-height:60px;padding:10px 14px}.topbar .mark{width:38px;height:38px;border-radius:10px}.topbar .mark svg{width:21px;height:21px}.topbar .t-title{font-size:18px}.topbar .t-sub{display:block;font-size:12px}}
+@media(max-width:760px){.topbar{min-height:60px;padding:10px 14px}.hdmark{width:40px;height:40px}.hdmark svg{width:21px;height:21px}.topbar .t-title{font-size:16px}.topbar .t-sub{display:block;font-size:12px}}
 body{font-family:'Sarabun',system-ui,sans-serif}
 body.ro .edit-only{display:none!important}
 .field label .opt{font-weight:500;color:var(--text3);font-size:.92em}
@@ -199,7 +200,7 @@ body:not(.ro) .tbar{cursor:copy}
 </head>
 <body class="ro">
 <div class="topbar">
-  <div class="brand"><div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M7.5 14h3M13.5 14h3M7.5 17.5h3"/></svg></div>
+  <div class="brand"><div class="mark hdmark" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M7.5 14h3M13.5 14h3M7.5 17.5h3"/></svg></div>
     <div class="brand-text"><div class="t-title">ห้องประชุม</div><div class="t-sub">Meeting Room</div></div></div>
   <div class="spacer"></div>
   <span class="userchip" id="me"></span>
@@ -281,6 +282,8 @@ body:not(.ro) .tbar{cursor:copy}
 <script src="hub-docstore.js?v=20261215a"></script>
 <script src="meeting-room-core.js?v=20261222a"></script>
 <script>
+/* header title + icon follow the Hub card (admins can rename cards); falls back to this page's own */
+function applyHubCard(id,titleSel,markSel,suffix){try{const c=JSON.parse(localStorage.getItem('hub_card_'+id)||'null');if(!c)return;const t=document.querySelector(titleSel);if(c.name&&t){t.textContent=c.name;document.title=c.name+(suffix||'')}const m=document.querySelector(markSel);if(c.icon&&m){const keep=m.innerHTML,im=new Image();im.alt='';im.onerror=()=>{m.classList.remove('has-img');m.innerHTML=keep};im.src=c.icon;m.classList.add('has-img');m.innerHTML='';m.appendChild(im)}}catch(e){}}
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const C = MRCore, { Hub } = HubMod;
@@ -608,6 +611,7 @@ function gate(title, msg) {
 (async () => {
   if (!Hub.guard()) return;
   $('me').textContent = Hub.fullName();
+  applyHubCard('meeting-room', '.topbar .t-title', '.topbar .hdmark', ' · FAB Hub');
   await HubMod.Cfg.load().catch(() => null);
   if (!can('view')) return gate('ไม่มีสิทธิ์เข้าระบบนี้', 'บัญชีนี้ยังไม่ได้รับสิทธิ์ดูตารางห้องประชุม · ติดต่อแอดมิน');
   CAN_EDIT = can('edit'); document.body.classList.toggle('ro', !CAN_EDIT);
