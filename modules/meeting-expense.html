@@ -2431,8 +2431,10 @@ function adminBranches(body,r){
       <div style="min-width:0;display:flex;flex-direction:column;gap:14px"><div id="reqs" class="rqlist"></div><details class="pw-card pw-hist" id="phist" style="display:none"><summary class="pw-ht" style="cursor:pointer"></summary><div id="phl"></div></details><div class="glass-card"><div class="bc tabs2" style="padding:14px 18px;border-bottom:1px solid #eef0f4">${brandChips()}<span class="sp"></span><span class="muted" id="lpend" style="font-size:13.5px"></span>${can("manage-limits")?`<button class="tbtn" id="laiBtn" type="button">✨ AI อ่านวงเงินจากรูป</button><input type="file" id="laiFile" accept="image/*" multiple hidden>`:""}<button class="tbtn pri" id="lall" disabled>บันทึกทั้งหมด</button></div><div id="out"></div></div></div></div>`;
   const all=Branches.list(), out=$("#out",body), side=$("#lside",body);
   const PEND=(window._limPend=window._limPend||{});
+  /* edits being written right now: kept apart from PEND so a re-render while saving shows them as saving, not as unsaved */
+  const SAVING=(window._limSaving=window._limSaving||{});
   const limitsNow=()=>CFG().limits||{};
-  const paintPend=()=>{ const n=Object.keys(PEND).length; const b=$("#lall",body); if(b){ b.disabled=!n; b.textContent=n?"บันทึกทั้งหมด ("+n+")":"บันทึกทั้งหมด"; } const t=$("#lpend",body); if(t) t.textContent=n?"แก้ไขแล้ว "+n+" สาขา ยังไม่บันทึก":""; };
+  const paintPend=()=>{ const n=Object.keys(PEND).length, sv=Object.keys(SAVING).length; const b=$("#lall",body); if(b){ b.disabled=!n||!!sv; b.textContent=sv?"กำลังบันทึก…":n?"บันทึกทั้งหมด ("+n+")":"บันทึกทั้งหมด"; } const t=$("#lpend",body); if(t) t.textContent=n?"แก้ไขแล้ว "+n+" สาขา ยังไม่บันทึก":""; };
   const effLim=b=>{ const own=Number(limitsNow()[b.code])>0; return r?limitOf(r.id,b.code):(own?Number(limitsNow()[b.code]):Number(CFG().defaultLimit)||0); };
   const drawSide=()=>{
     const brands=Branches.brands(), by={}; let tot=0, usedAll=0, nUsed=0;
@@ -2452,9 +2454,9 @@ function adminBranches(body,r){
     out.innerHTML=`<table class="mtbl bl"><thead><tr><th>สาขา</th><th class="r">วงเงินต่อรอบ</th><th>ผู้รับเงิน</th><th class="r"></th></tr></thead><tbody>
       ${list.slice(pg.s,pg.e).map(b=>{ const py=payeeOf(b.code), own=Number(limits[b.code])>0, lim=effLim(b), u=r?used(r.id,b.code):0, p=lim?Math.min(100,u/lim*100):0;
         return `<tr data-code="${esc(b.code)}"><td><b>${esc(b.code)} ${esc(b.name)}</b><small>${esc(b.brandName)} · ${own?"เฉพาะสาขา":"ตามค่ากลาง/รอบ"}</small></td>
-        <td class="r"><input class="lin" type="number" min="0" step="1" value="${PEND[b.code]!=null?(PEND[b.code]||""):(lim||"")}" placeholder="0" data-orig="${lim||0}"> บาท</td>
+        <td class="r"><input class="lin" type="number" min="0" step="1" value="${PEND[b.code]!=null?(PEND[b.code]||""):SAVING[b.code]!=null?(SAVING[b.code]||""):(lim||"")}" placeholder="0" data-orig="${lim||0}"> บาท</td>
         <td>${py.name?`<b>${esc(py.name)}</b><small>${esc([py.position,py.empCode?"รหัส "+py.empCode:""].filter(Boolean).join(" · "))}</small>`:`<span class="pillg">ยังไม่มีผู้รับเงิน</span>`}</td>
-        <td class="r" style="white-space:nowrap"><button class="ab ${PEND[b.code]!=null?"yes":"ghost"} lsv" ${PEND[b.code]!=null?"":"disabled"}>บันทึก</button> <button class="ab ghost view" data-pay="${esc(b.code)}">${mi("pen",16)} ผู้รับเงิน</button></td></tr>`;}).join("")}</tbody></table>${pg.html}`;
+        <td class="r" style="white-space:nowrap">${SAVING[b.code]!=null?`<button class="ab yes lsv" disabled>กำลังบันทึก…</button>`:`<button class="ab ${PEND[b.code]!=null?"yes":"ghost"} lsv" ${PEND[b.code]!=null?"":"disabled"}>บันทึก</button>`} <button class="ab ghost view" data-pay="${esc(b.code)}">${mi("pen",16)} ผู้รับเงิน</button></td></tr>`;}).join("")}</tbody></table>${pg.html}`;
     paintPend();
   };
   out.addEventListener("input",e=>{ const i=e.target.closest(".lin"); if(!i) return; const tr=i.closest("tr"), b=tr.querySelector(".lsv"); const dirty=Number(i.value||0)!==Number(i.dataset.orig); b.disabled=!dirty; b.classList.toggle("yes",dirty); b.classList.toggle("ghost",!dirty);
@@ -2463,21 +2465,26 @@ function adminBranches(body,r){
   out.addEventListener("click",async e=>{
     const b=e.target.closest(".lsv"); if(!b||b.disabled) return;
     const tr=b.closest("tr"), code=tr.dataset.code, v=Math.max(0,Number(tr.querySelector(".lin").value)||0);
-    b.disabled=true; b.textContent="กำลังบันทึก…";
+    if(SAVING[code]!=null) return;
+    /* move the edit to SAVING before writing: the store re-renders this page when the write lands (before this handler resumes),
+       and a write that changes nothing re-renders nothing, so this handler redraws the live page itself when done */
+    SAVING[code]=v; delete PEND[code]; draw();
     try{
       await S.refresh().catch(()=>{});
       const limits=Object.assign({},CFG().limits||{});
       if(v>0) limits[code]=v; else delete limits[code];
-      await saveCfg({limits}); delete PEND[code]; toast("บันทึกวงเงิน "+code+" แล้ว");
-    }catch(err){ toast(err.message||"บันทึกไม่สำเร็จ"); b.disabled=false; b.textContent="บันทึก"; }
+      await saveCfg({limits}); toast("บันทึกวงเงิน "+code+" แล้ว");
+    }catch(err){ if(PEND[code]==null) PEND[code]=v; toast(err.message||"บันทึกไม่สำเร็จ"); }
+    finally{ delete SAVING[code]; renderSafe(); }
   });
   /* บันทึกทั้งหมด: ที่แก้ค้างไว้ทุกสาขา (รวมหน้าอื่น) ลงในคราวเดียว */
-  $("#lall",body).onclick=async e=>{ const b=e.currentTarget, codes=Object.keys(PEND); if(!codes.length) return;
-    b.disabled=true; b.textContent="กำลังบันทึก…";
+  $("#lall",body).onclick=async ()=>{ const codes=Object.keys(PEND); if(!codes.length||Object.keys(SAVING).length) return;
+    codes.forEach(c=>{ SAVING[c]=PEND[c]; delete PEND[c]; }); draw();
     try{ await S.refresh().catch(()=>{}); const limits=Object.assign({},CFG().limits||{});
-      codes.forEach(c=>{ const v=PEND[c]; if(v>0) limits[c]=v; else delete limits[c]; });
-      await saveCfg({limits}); codes.forEach(c=>delete PEND[c]); toast("บันทึกวงเงิน "+codes.length+" สาขาแล้ว"); }
-    catch(err){ toast(err.message||"บันทึกไม่สำเร็จ"); } draw(); };
+      codes.forEach(c=>{ const v=SAVING[c]; if(v>0) limits[c]=v; else delete limits[c]; });
+      await saveCfg({limits}); toast("บันทึกวงเงิน "+codes.length+" สาขาแล้ว"); }
+    catch(err){ codes.forEach(c=>{ if(PEND[c]==null) PEND[c]=SAVING[c]; }); toast(err.message||"บันทึกไม่สำเร็จ"); }
+    finally{ codes.forEach(c=>delete SAVING[c]); renderSafe(); } };
   /* AI อ่านวงเงินจากรูป (หลายรูปได้): จับคู่กับทะเบียนสาขา → ให้ตรวจ/แก้ → ใส่เป็นรายการที่แก้ค้างไว้ · ผู้ดูแลกด "บันทึกทั้งหมด" เอง */
   const laiB=$("#laiBtn",body), laiF=$("#laiFile",body);
   if(laiB&&laiF){
