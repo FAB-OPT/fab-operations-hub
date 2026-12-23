@@ -30,7 +30,7 @@
     if (t < r.s) return { k: 'wait', t: 'ยังไม่เริ่ม', o: 1, r: r };
     if (t > r.e) return { k: 'exp', t: 'หมดอายุ', o: 2, r: r };
     var left = daysBetween(t, r.e);
-    return left <= 14 ? { k: 'soon', t: left ? 'ใกล้หมด · เหลือ ' + left + ' วัน' : 'วันนี้วันสุดท้าย', o: 0, r: r, left: left }
+    return left <= 14 ? { k: 'soon', t: left ? 'เหลือ ' + left + ' วัน' : 'วันนี้วันสุดท้าย', o: 0, r: r, left: left }
       : { k: 'ok', t: 'ใช้ได้', o: 0, r: r, left: left };
   }
   function usable(st) { return st.k === 'ok' || st.k === 'soon'; }
@@ -40,6 +40,19 @@
     var r = parseRange(c.period), re = new RegExp('(?:ถึง|-|–)\\s*(\\d{1,2}\\s*(?:' + MRE + ')\\s*(?:\\d{4}|\\d{2}))', 'g'), m, last = null;
     while ((m = re.exec(String(c.cond || '')))) { var p = part(m[1]); if (p) { var d = new Date(p.y, p.m, p.d); if (!last || d > last) last = d; } }
     return r && last && last < r.e ? last : null;
+  }
+  /* conditions as list items. The sheet's own numbers are kept; a line without a marker continues the item above,
+     unless it is a "heading : text" line. Text with no markers at all stays one item per line. */
+  function condItems(t) {
+    var ls = String(t || '').split('\n').map(function (l) { return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+    var re = /^(?:(\d{1,2})[.)](?!\d)|[-*•·])\s*/, marked = ls.some(function (l) { return re.test(l); }), out = [];
+    ls.forEach(function (l) {
+      var m = re.exec(l), own = !marked || !out.length || (/^[^:]{2,30}:/.test(l) && !/^หรือ/.test(l));
+      if (m) out.push({ n: m[1] || '', t: l.slice(m[0].length) });
+      else if (own) out.push({ n: '', t: l });
+      else out[out.length - 1].t += ' ' + l;
+    });
+    return out;
   }
   /* Santa Fe' Easy branches start with 55 */
   function easyExcluded(c, branchCode) {
@@ -73,5 +86,5 @@
     return out('ok', 'โปรนี้ใช้ได้วันนี้ · ' + name, 'มูลค่า ' + good[0].value + ' · ถึง ' + fmt(end) + (left ? ' (เหลือ ' + left + ' วัน)' : ' (วันสุดท้าย)')
       + (hits.length > 1 ? ' · ตรงกับ ' + hits.length + ' โปรที่เหมือนกัน' : ''));
   }
-  g.CouponCore = { parseRange: parseRange, status: status, usable: usable, fmt: fmt, condEnd: condEnd, easyExcluded: easyExcluded, parseIso: parseIso, verdict: verdict };
+  g.CouponCore = { parseRange: parseRange, status: status, usable: usable, fmt: fmt, condEnd: condEnd, condItems: condItems, easyExcluded: easyExcluded, parseIso: parseIso, verdict: verdict };
 })(typeof window !== 'undefined' ? window : globalThis);
