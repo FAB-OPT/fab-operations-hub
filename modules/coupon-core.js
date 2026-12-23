@@ -30,7 +30,7 @@
     if (t < r.s) return { k: 'wait', t: 'ยังไม่เริ่ม', o: 1, r: r };
     if (t > r.e) return { k: 'exp', t: 'หมดอายุ', o: 2, r: r };
     var left = daysBetween(t, r.e);
-    return left <= 14 ? { k: 'soon', t: left ? 'เหลือ ' + left + ' วัน' : 'วันนี้วันสุดท้าย', o: 0, r: r, left: left }
+    return left <= 30 ? { k: 'soon', t: left ? 'เหลือ ' + left + ' วัน' : 'วันนี้วันสุดท้าย', o: 0, r: r, left: left }
       : { k: 'ok', t: 'ใช้ได้', o: 0, r: r, left: left };
   }
   function usable(st) { return st.k === 'ok' || st.k === 'soon'; }
