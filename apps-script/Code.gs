@@ -15,7 +15,7 @@
    บัมพ์ทุกครั้งที่แก้ไฟล์นี้ · ถ้าหน้าเว็บเห็นเลขเก่ากว่าที่คาด จะเตือนให้ deploy ใหม่ */
 // บัมพ์เลขนี้ทุกครั้งที่แก้ไฟล์นี้ แล้วเช็คหลัง deploy ด้วย ?action=counts
 // (ถ้า counts คืนรายชื่อใบรับรองแทนตัวเลข = ยังเป็นตัวเก่าอยู่ ยังไม่ได้ deploy)
-var BACKEND_VERSION = '2026-12-22c';
+var BACKEND_VERSION = '2026-12-23a';
 
 var CACHE_SEC = 300;
 // 'round' = รุ่นที่ ณ ตอนส่งรายชื่อ (snapshot) — กันตารางอบรมเปลี่ยนแล้วรายชื่อเก่าย้ายรุ่นตาม
@@ -39,6 +39,7 @@ function doGet(e) {
     if (action === 'mod-docs')    return jsonOut(getModDocs((e && e.parameter && e.parameter.app) || ''));
     if (action === 'mod-file')    return jsonOut(getModFile((e && e.parameter && e.parameter.app) || '', (e && e.parameter && e.parameter.id) || ''));
     if (action === 'coupons')      return jsonOut(getCoupons());
+    if (action === 'coupon-images') return jsonOut(getCouponImages());
     if (action === 'counts')       return jsonOut(getCounts());   // นับแถวอย่างเดียว ไม่ต้องโหลดข้อมูลทั้งก้อน
     if (action === 'clear-cache')  return jsonOut(clearAllCacheReturn());
     return jsonOut(getCertificates());
@@ -1879,6 +1880,7 @@ function aiReadLimits(b64, mime, branches) {
 /* =======================================================================
    คูปอง Buzzebees x Santa Fe (หน้า coupon-santafe.html)
    · getCoupons()    = อ่านแท็บ E-Voucher สด ๆ (แคช 5 นาที) · ตัดอีเมลออกก่อนส่ง เพราะลิงก์นี้ใครก็เปิดได้
+   · getCouponImages() = รูปที่วางไว้ในช่อง "รูป" ของแต่ละโปร · สร้างใหม่เฉพาะตอนชีตถูกแก้
    · aiMatchCoupon() = รับรูปคูปองลูกค้า ให้ AI บอกว่าตรงโปรไหน · ไม่เก็บรูป · จำกัดวันละ AI_COUPON_DAILY_CAP รูป
    ======================================================================= */
 var COUPON_SHEET_ID = '1W_gWYUnvYNxncuuchO2ZolsiS1w6kjXxAcdWaWVjPUo';
@@ -1890,9 +1892,10 @@ function _couponClean(s) {
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '(ดูอีเมลในชีต)')
     .replace(/[ \t]+\n/g, '\n').replace(/\n{2,}/g, '\n').trim();
 }
-function getCoupons() {
+/* fresh = ข้ามแคช · imgCol (คอลัมน์รูป) ใช้ภายในเท่านั้น */
+function getCoupons(fresh) {
   try {
-    var cache = CacheService.getScriptCache(), hit = cache.get('coupons_v1');
+    var cache = CacheService.getScriptCache(), hit = fresh ? null : cache.get('coupons_v2');
     if (hit) return JSON.parse(hit);
     var ss = SpreadsheetApp.openById(COUPON_SHEET_ID);
     var sh = ss.getSheetByName(COUPON_TAB) || ss.getSheets()[0];
@@ -1918,11 +1921,79 @@ function getCoupons() {
       rows.push({ id: r + 1, no: one('no'), period: one('period'), note: one('img').slice(0, 60), name: one('name'), value: one('value'), count: one('count'),
         cond: g('cond').replace(/^เงื่อนไข\s*:?\s*\n/, '') });
     }
-    var out = { ok: true, at: new Date().toISOString(), rows: rows };
-    try { cache.put('coupons_v1', JSON.stringify(out), 300); } catch (e) {}
+    /* img: 1 = หลังบ้านรุ่นนี้มี action=coupon-images แล้ว หน้าเว็บจึงค่อยขอรูป */
+    var out = { ok: true, img: 1, at: new Date().toISOString(), rows: rows };
+    try { cache.put('coupons_v2', JSON.stringify(out), 300); } catch (e) {}
+    if (fresh) out.imgCol = col.img;
     return out;
   } catch (err) {
     return { ok: false, error: String(err), message: 'เปิดชีตคูปองไม่ได้' };
+  }
+}
+
+/* รูปในชีตเป็นรูปลอยทับช่อง อ่านด้วย SpreadsheetApp ไม่ได้
+   จึงส่งออกชีตเป็น xlsx แล้วแกะดูว่ารูปไหนวางอยู่แถวไหน เก็บรูปลง Drive (รูปซ้ำเก็บไฟล์เดียว) ส่งกลับเป็นลิงก์
+   key = ชื่อ|มูลค่า|ช่วงใช้ ไม่ใช้เลขแถว กันรูปสลับโปรตอนมีคนแทรกแถว */
+var COUPON_IMG_FOLDER = 'FAB Hub Coupon Images';
+function getCouponImages() {
+  try {
+    var cache = CacheService.getScriptCache();
+    var ck = 'cpimg_v1_' + DriveApp.getFileById(COUPON_SHEET_ID).getLastUpdated().getTime();
+    var hit = cache.get(ck);
+    if (hit) return JSON.parse(hit);
+    var lock = LockService.getUserLock();
+    lock.waitLock(25000);
+    try {
+      hit = cache.get(ck);
+      if (hit) return JSON.parse(hit);
+      var cps = getCoupons(true);
+      if (!cps.ok) return cps;
+      var res = UrlFetchApp.fetch('https://docs.google.com/spreadsheets/d/' + COUPON_SHEET_ID + '/export?format=xlsx',
+        { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+      if (res.getResponseCode() !== 200) return { ok: false, error: 'export', message: 'ส่งออกชีตเพื่อดึงรูปไม่ได้ (HTTP ' + res.getResponseCode() + ')' };
+      var files = {};
+      Utilities.unzip(res.getBlob().setContentType('application/zip')).forEach(function (b) { files[b.getName()] = b; });
+      var text = function (n) { return files[n] ? files[n].getDataAsString() : ''; };
+      var attr = function (x, a) { var m = new RegExp('\\s' + a + '="([^"]*)"').exec(x); return m ? m[1] : ''; };
+      var rels = function (n) {
+        var o = {};
+        (text(n.replace(/([^\/]+)$/, '_rels/$1.rels')).match(/<Relationship\s[^>]*>/g) || []).forEach(function (r) { o[attr(r, 'Id')] = attr(r, 'Target').replace(/^(\.\.\/|\/xl\/)/, ''); });
+        return o;
+      };
+      var tabs = text('xl/workbook.xml').match(/<sheet\s[^>]*>/g) || [];
+      var tab = tabs.filter(function (t) { return attr(t, 'name') === COUPON_TAB; })[0] || tabs[0] || '';
+      var sr = rels('xl/' + rels('xl/workbook.xml')[attr(tab, 'r:id')]), draw = '';
+      for (var k in sr) if (/^drawings\/drawing/.test(sr[k])) draw = 'xl/' + sr[k];
+      var dr = draw ? rels(draw) : {}, byRow = {};
+      (text(draw).match(/<xdr:(one|two)CellAnchor[\s\S]*?<\/xdr:(one|two)CellAnchor>/g) || []).forEach(function (a) {
+        var row = /<xdr:row>(\d+)</.exec(a), c = /<xdr:col>(\d+)</.exec(a), e = /r:embed="([^"]*)"/.exec(a);
+        if (!row || !c || !e || !dr[e[1]]) return;
+        if (cps.imgCol != null && +c[1] !== cps.imgCol) return;
+        if (!byRow[+row[1] + 1]) byRow[+row[1] + 1] = 'xl/' + dr[e[1]];
+      });
+      var it = DriveApp.getFoldersByName(COUPON_IMG_FOLDER);
+      var folder = it.hasNext() ? it.next() : DriveApp.createFolder(COUPON_IMG_FOLDER), urls = {}, images = [];
+      cps.rows.forEach(function (r) {
+        var n = byRow[r.id], b = n && files[n];
+        if (!b) return;
+        if (!urls[n]) {
+          var name = 'cp-' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, b.getBytes())).slice(0, 40);
+          var ex = folder.getFilesByName(name), f;
+          if (ex.hasNext()) f = ex.next();
+          else {
+            f = folder.createFile(b.copyBlob().setContentType(/\.png$/i.test(n) ? 'image/png' : 'image/jpeg').setName(name));
+            f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+          }
+          urls[n] = 'https://drive.google.com/thumbnail?id=' + f.getId() + '&sz=w600';
+        }
+        images.push({ key: [r.name, r.value, r.period].join('|'), url: urls[n] });
+      });
+      var out = { ok: true, images: images };
+      try { cache.put(ck, JSON.stringify(out), 21600); } catch (e) {}
+      return out;
+    } finally { lock.releaseLock(); }
+  } catch (err) {
+    return { ok: false, error: String(err), message: 'ดึงรูปจากชีตไม่ได้' };
   }
 }
 
