@@ -69,6 +69,11 @@
     if (ai.marked_used) return out('bad', 'คูปองขึ้นว่าใช้ไปแล้ว', 'หน้าคูปองมีสถานะใช้แล้วหรือหมดสิทธิ์');
     if (exp && exp < t) return out('bad', 'หมดอายุแล้ว', 'วันหมดอายุบนคูปอง ' + fmt(exp));
     if (!hits.length) return out('no', 'ไม่ตรงกับโปรไหนในชีต', 'ดูคูปองเอง หรือถามหลังบ้านก่อนรับ');
+    /* ai.on = clues that agreed (older backends do not send it). One clue alone never says the coupon is fine. */
+    var on = ai.on || ['name', 'value'], n = hits.length > 1 ? 'เข้ากับ ' + hits.length + ' โปรด้านล่าง ' : '';
+    if (on.indexOf('name') < 0 && on.indexOf('value') < 0) return out('check', 'ไม่เห็นชื่อโปรกับมูลค่าในภาพ', n + 'เทียบกับคูปองเองก่อนรับ หรือถ่ายใหม่ให้ชัด');
+    if (on.indexOf('name') < 0) return out('check', 'มูลค่าตรง แต่ไม่เห็นชื่อโปรในภาพ', n + 'ดูชื่อแอปหรือโปรบนจอลูกค้าก่อนรับ');
+    if (on.indexOf('value') < 0) return out('check', 'ชื่อโปรตรง แต่ไม่เห็นมูลค่าในภาพ', n + 'ดูมูลค่าบนจอลูกค้าก่อนรับ');
     var name = hits[0].name, sts = hits.map(function (c) { return status(c, now); });
     if (hits.every(function (c) { return easyExcluded(c, branchCode); })) return out('bad', 'สาขา Easy ใช้โปรนี้ไม่ได้ · ' + name, 'เงื่อนไขยกเว้นร้านซานตา เฟ่ อีซี่');
     var good = hits.filter(function (c, i) { return usable(sts[i]) && !easyExcluded(c, branchCode); });
