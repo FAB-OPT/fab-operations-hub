@@ -81,6 +81,9 @@ dialog.nopic{width:min(600px,calc(100% - 40px))}
 .ai{display:none;margin:0 48px 24px;padding:16px;background:var(--surface);border:1px solid var(--line);border-radius:10px;scroll-margin:16px}.ai.show{display:block}
 .ai-h{display:flex;align-items:center;gap:8px;margin-bottom:12px}.ai-h h3{flex:1;font-size:18px;font-weight:700}
 .ai-h button,#aiCond{min-height:44px;padding:0 16px;border-radius:10px;background:var(--chip-muted);font-size:16px;font-weight:600}#aiCond{margin-top:12px}
+#nameBtn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;margin-top:12px;padding:0 16px;border-radius:10px;background:var(--ink);color:#FFFFFF;font-size:18px;font-weight:600}
+#names{margin-top:12px}#names p{margin:0 0 8px;font-size:16px;font-weight:600}#names .nl{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px}
+#names button{min-height:52px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:17px;line-height:1.35;font-weight:600;text-align:left;overflow-wrap:anywhere}#names button.g{border:2px solid var(--brand)}#names small{display:block;font-size:15px;font-weight:400;color:var(--ink-soft)}
 .ai-body{display:grid;grid-template-columns:120px minmax(0,1fr);gap:16px;align-items:start}
 .thumb{height:150px;border-radius:10px;background:var(--voucher-bg) center/cover}
 .verdict{padding:12px 16px;border-radius:10px;font-size:20px;line-height:1.4;font-weight:700;background:var(--chip-muted)}.verdict small{display:block;font-size:16px;font-weight:500}
@@ -142,7 +145,7 @@ dialog.nopic{width:min(600px,calc(100% - 40px))}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.53.0/dist/umd/supabase.js"></script>
 <script src="hub-sync.js?v=20261214a"></script>
 <script src="hub-docstore.js?v=20261215a"></script>
-<script src="coupon-core.js?v=20261224a"></script>
+<script src="coupon-core.js?v=20261224b"></script>
 <script>
 /* header title + icon follow the Hub card (admins can rename cards); falls back to this page's own */
 function applyHubCard(id,titleSel,markSel,suffix){try{const c=JSON.parse(localStorage.getItem('hub_card_'+id)||'null');if(!c)return;const t=document.querySelector(titleSel);if(c.name&&t){t.textContent=c.name;document.title=c.name+(suffix||'')}const m=document.querySelector(markSel);if(c.icon&&m){const keep=m.innerHTML,im=new Image();im.alt='';im.onerror=()=>{m.classList.remove('has-img');m.innerHTML=keep};im.src=c.icon;m.classList.add('has-img');m.innerHTML='';m.appendChild(im)}}catch(e){}}
@@ -249,8 +252,34 @@ $('backBtn').onclick = () => Hub.back();
 /* ---- photo of the customer's coupon ---- */
 function showAi(title, inner, done) {
   $('ai').className = 'ai show';
-  $('ai').innerHTML = `<div class="ai-h"><h3>${title}</h3>${done ? '<button id="again">ถ่ายใหม่</button><button id="closeAi">ปิด</button>' : ''}</div><div class="ai-body"><div class="thumb" style="background-image:url('${thumbUrl}')"></div><div>${inner}</div></div>`;
+  $('ai').innerHTML = `<div class="ai-h"><h3>${title}</h3>${done ? '<button id="again">ถ่ายใหม่</button><button id="closeAi">ปิด</button>' : ''}</div><div class="ai-body"><div class="thumb" style="background-image:url('${thumbUrl}')"></div><div>${inner}</div></div><div id="aiName"></div>`;
   if (done) { $('again').onclick = () => $('file').click(); $('closeAi').onclick = () => { $('ai').className = 'ai'; hits = []; render(); }; }
+}
+/* the AI is not sure: staff pick the promotion name (column D of the sheet) themselves */
+function nameButton(ai, label) {
+  if (!LIST.length) return;
+  $('aiName').innerHTML = `<button id="nameBtn">${svg('<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>')}${label || 'เช็กจากชื่อโปรโมชัน'}</button>`;
+  $('nameBtn').onclick = () => {
+    const ns = C.names(LIST, ai.matches);
+    $('aiName').innerHTML = `<div id="names"><p>เลือกชื่อโปรที่เห็นบนจอลูกค้า</p><div class="nl">${ns.map(n => `<button data-n="${esc(n.key)}"${n.hit ? ' class="g"' : ''}>${nameOf(n)}<small>${esc(n.values.join(' / '))}${n.hit ? ' · ตรงกับที่ AI อ่านได้' : ''}</small></button>`).join('')}</div></div>`;
+    $('names').onclick = e => { const b = e.target.closest('[data-n]'); if (b) pickName(ai, b.dataset.n); };
+    $('names').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+}
+function pickName(ai, key, value) {
+  const v = C.checkName(ai, LIST, key, value, today(), code()); if (!v) return;
+  if (v.ask) {
+    $('names').innerHTML = `<p>${nameOf(v)}: มูลค่าบนจอลูกค้าเท่าไร</p><div class="nl">${v.ask.map(x => `<button data-val="${esc(x)}">${esc(x)}</button>`).join('')}</div>`;
+    $('names').onclick = e => { const b = e.target.closest('[data-val]'); if (b) pickName(ai, key, b.dataset.val); };
+    return;
+  }
+  const m = MARK[v.kind];
+  hits = v.ids; flt = 'all'; vf = ''; $('q').value = ''; render();
+  showAi('ผลเช็กจากชื่อโปรโมชัน', `<div class="verdict ${m[0]}">${m[1]}${esc(v.title)}<small>${esc(v.sub)}</small></div>
+    <div class="ai-note">พนักงานเลือกชื่อเอง ดูให้ตรงกับจอลูกค้าทั้งชื่อ มูลค่า และวันหมดอายุ</div>${v.ids.length === 1 ? '<button id="aiCond">ดูเงื่อนไขโปรนี้</button>' : ''}`, true);
+  if ($('aiCond')) $('aiCond').onclick = () => openCoupon(v.ids[0]);
+  nameButton(ai, 'เลือกชื่อโปรอื่น');
+  $('ai').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 const CONF = { high: 'มั่นใจสูง', medium: 'มั่นใจปานกลาง', low: 'ไม่ค่อยมั่นใจ' };
 const CLUE = { name: 'ชื่อโปร', value: 'มูลค่า', expiry: 'วันหมดอายุ', conditions: 'เงื่อนไข' };
@@ -276,9 +305,11 @@ $('file').onchange = async e => {
        <div class="read">อ่านจากรูป: <b>${esc(d.name || '-')}</b> · มูลค่า <b>${esc(d.value || '-')}</b> · หมดอายุบนคูปอง <b>${exp ? C.fmt(exp) : 'ไม่เห็น'}</b> · โค้ด <b>${esc(d.code || 'ไม่เห็น')}</b>${r.on && r.on.length ? `<br>เทียบจาก <b>${r.on.map(k => CLUE[k]).filter(Boolean).join(' · ')}</b>` : ''}</div>
        <div class="ai-note">เช็กแค่โปรกับวัน ไม่ได้เช็กว่าโค้ดถูกใช้ไปแล้วหรือยัง</div>${v.ids.length === 1 ? '<button id="aiCond">ดูเงื่อนไขโปรนี้</button>' : ''}`, true);
     if ($('aiCond')) $('aiCond').onclick = () => openCoupon(v.ids[0]);
+    if (C.unsure(r, v)) nameButton(r);
   } catch (err) {
     if (seq !== aiSeq) return;
-    showAi('อ่านคูปองไม่สำเร็จ', `<div class="verdict v-no">${esc(err instanceof TypeError ? 'ต่ออินเทอร์เน็ตไม่ได้' : err.message)}<small>ลองถ่ายใหม่ หรือค้นชื่อโปรด้านล่าง</small></div>`, true);
+    showAi('อ่านคูปองไม่สำเร็จ', `<div class="verdict v-no">${esc(err instanceof TypeError ? 'ต่ออินเทอร์เน็ตไม่ได้' : err.message)}<small>ลองถ่ายใหม่ หรือเช็กจากชื่อโปรโมชัน</small></div>`, true);
+    nameButton({});
   }
 };
 (async () => {

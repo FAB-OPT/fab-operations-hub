@@ -91,5 +91,40 @@
     return out('ok', 'โปรนี้ใช้ได้วันนี้ · ' + name, 'มูลค่า ' + good[0].value + ' · ถึง ' + fmt(end) + (left ? ' (เหลือ ' + left + ' วัน)' : ' (วันสุดท้าย)')
       + (hits.length > 1 ? ' · ตรงกับ ' + hits.length + ' โปรที่เหมือนกัน' : ''));
   }
-  g.CouponCore = { parseRange: parseRange, status: status, usable: usable, fmt: fmt, condEnd: condEnd, condItems: condItems, easyExcluded: easyExcluded, parseIso: parseIso, verdict: verdict };
+  /* "฿100.00", "ส่วนลด 100 บาท" -> "100" · "10 %" -> "10%" (same rule as _couponValKey in Code.gs) */
+  function valKey(s) {
+    s = String(s || '').replace(/,/g, '');
+    var m = /(\d+(?:\.\d+)?)\s*(%|บาท|baht|thb|\.-)/i.exec(s) || /฿\s*(\d+(?:\.\d+)?)()/.exec(s) || /^\s*(\d+(?:\.\d+)?)()\s*$/.exec(s);
+    return m ? Number(m[1]) + (m[2] === '%' ? '%' : '') : '';
+  }
+  /* true when staff should be offered "check by promotion name"; a used or expired coupon screen is certain */
+  function unsure(ai, v) {
+    var on = ai.on || ['name', 'value'];
+    if (ai.is_coupon && (ai.marked_used || v.title === 'หมดอายุแล้ว')) return false;
+    return v.kind === 'no' || ai.confidence !== 'high' || on.indexOf('name') < 0 || on.indexOf('value') < 0;
+  }
+  /* one entry per promotion name (spacing and punctuation ignored), the AI's guesses first */
+  function names(list, hits) {
+    var by = {}, out = [];
+    list.forEach(function (c) {
+      var k = String(c.name).toLowerCase().replace(/[^a-z0-9\u0e00-\u0e7f]/g, '') || String(c.id), x = by[k];
+      if (!x) { x = by[k] = { key: k, name: c.name, ids: [], values: [], hit: false }; out.push(x); }
+      x.ids.push(c.id); if (x.values.indexOf(c.value) < 0) x.values.push(c.value);
+      if ((hits || []).indexOf(c.id) >= 0) x.hit = true;
+    });
+    return out.filter(function (x) { return x.hit; }).concat(out.filter(function (x) { return !x.hit; }));
+  }
+  /* staff picked the name. Returns { ask: values } when the value still has to be picked, otherwise a verdict */
+  function checkName(ai, list, key, value, now, branchCode) {
+    var g0 = names(list, []).filter(function (x) { return x.key === key; })[0]; if (!g0) return null;
+    var rows = list.filter(function (c) { return g0.ids.indexOf(c.id) >= 0; }), read = ai.read || {}, seen = valKey(read.value);
+    if (value) rows = rows.filter(function (c) { return c.value === value; });
+    else if (seen) {
+      var same = rows.filter(function (c) { return valKey(c.value) === seen; });
+      if (!same.length) return { kind: 'check', title: 'มูลค่าไม่ตรงกับโปรนี้ · ' + g0.name, sub: 'ในภาพ ' + read.value + ' · ในชีต ' + g0.values.join(', '), ids: g0.ids };
+      rows = same;
+    } else if (g0.values.length > 1) return { ask: g0.values, name: g0.name };
+    return verdict({ is_coupon: true, marked_used: ai.marked_used, matches: rows.map(function (c) { return c.id; }), on: ['name', 'value'], confidence: 'high', read: read }, list, now, branchCode);
+  }
+  g.CouponCore = { unsure: unsure, names: names, checkName: checkName, parseRange: parseRange, status: status, usable: usable, fmt: fmt, condEnd: condEnd, condItems: condItems, easyExcluded: easyExcluded, parseIso: parseIso, verdict: verdict };
 })(typeof window !== 'undefined' ? window : globalThis);
