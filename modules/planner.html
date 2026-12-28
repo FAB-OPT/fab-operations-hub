@@ -395,6 +395,27 @@ button{cursor:pointer;border:0;background:none;padding:0}
 .asg button{min-height:36px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:#fff;color:var(--ink2,#475569);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
 .asg button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
 @media(max-width:820px){.asg button{min-height:40px;font-size:14px}}
+/* ป๊อปอัปจัดการทีม/หมวด: แท็บ + ตารางติ๊ก */
+#mgr .mgr-box{width:min(840px,100%);display:flex;flex-direction:column;overflow:hidden;padding:18px 0 0}
+#mgr .hd{padding:0 22px}#mgrBody{overflow:auto;padding:0 22px 20px}
+.mtabs{display:flex;gap:4px;padding:0 22px;border-bottom:1px solid var(--line)}
+.mtabs button{min-height:44px;padding:0 14px;font-size:15px;font-weight:700;color:var(--ink2);border-bottom:3px solid transparent;margin-bottom:-1px}
+.mtabs .on{color:var(--ink);border-color:var(--accent)}.mtabs em{font-style:normal;font-weight:600;margin-left:6px;color:#64748b}
+.tk{width:100%;border-collapse:collapse;table-layout:fixed;font-size:15px}
+.tk th{position:sticky;top:0;z-index:1;background:#fff;box-shadow:0 1px 0 var(--line);padding:12px 2px;font-size:14px;font-weight:700;color:var(--ink2);text-align:center}
+.tk th:first-child{width:26%}.tk th:first-child,.tk td:first-child{text-align:left}
+.tk td{padding:1px 2px;border-bottom:1px solid var(--line2);text-align:center}.tk td:first-child{font-weight:700;overflow-wrap:anywhere}
+.tk .sec td{padding:20px 0 6px;font-size:14px;color:var(--ink2)}
+.ck{width:100%;max-width:56px;height:46px;display:inline-grid;place-items:center;border-radius:12px}
+.ck i{width:24px;height:24px;border-radius:7px;border:2px solid #b6c0cc;display:grid;place-items:center;font:800 15px/1 Sarabun,sans-serif;color:#fff}
+.ck:hover i{border-color:var(--ink)}.ck[aria-pressed=true] i{background:var(--ink);border-color:var(--ink)}.ck[aria-pressed=true] i:before{content:"✓"}
+.cn2{display:flex;align-items:center;gap:9px;width:100%;min-height:46px;text-align:left;font-weight:700;font-size:15px}.cn2 span{flex:1;min-width:0}.cn2 b{color:#64748b;font-size:12px}
+.cn2 i{width:12px;height:12px;border-radius:4px;flex:none}
+.cact{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:4px 0 12px}.cact small{font-size:13.5px;font-weight:600;color:var(--ink2);margin-right:auto}
+.cact button{min-height:42px;padding:0 13px;border-radius:10px;border:1px solid var(--line);background:#fff;font-size:14px;font-weight:700}.cact .danger{color:var(--red);border-color:#fecdd3}
+.ck:focus-visible,.cn2:focus-visible,.mtabs button:focus-visible,.cact button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.tk .sh{display:none}#mgrBody .addrow{margin-top:14px}#mgrBody .mg-list{padding-top:14px}
+@media(max-width:820px){#mgr .hd,.mtabs{padding-left:16px;padding-right:16px}#mgr .mgr-box{height:86vh;padding-bottom:0}#mgrBody{padding:0 16px calc(20px + env(safe-area-inset-bottom))}.tk .lg{display:none}.tk .sh{display:inline}.tk th{font-size:13px;padding:12px 0}.tk td{padding:1px 0}.cats7 th:first-child{width:31%}.cn2{gap:7px;font-size:14.5px}.cact button{padding:0 11px}}
 /* มือถือ: ป๊อปอัปจัดการทีม/หมวดเรียงเป็นคอลัมน์เดียวและปุ่มใหญ่ (วางท้ายสุดให้ชนะกฎก่อนหน้า) */
 @media (max-width:820px){
   .mg-cols{grid-template-columns:1fr!important;gap:18px!important}
@@ -495,7 +516,7 @@ button{cursor:pointer;border:0;background:none;padding:0}
 <!-- ป๊อปอัปจัดการทีมและหมวด -->
 <div class="mgr" id="mgr" hidden><div class="mgr-box">
   <div class="hd"><span>จัดการทีมและหมวดงาน</span><button class="x" id="mgrX" aria-label="ปิด">✕</button></div>
-  <p class="mgr-sub">เพิ่ม แก้ไข หรือลบทีมและหมวดงาน ทุกคนเห็นการเปลี่ยนแปลงทันที</p>
+  <div class="mtabs" id="mgrTabs" role="group" aria-label="เลือกส่วน"></div>
   <div id="mgrBody"></div>
 </div></div>
 
@@ -594,7 +615,7 @@ const canEditPlan=p=>canEditAll||(canAddOwn&&!!owner&&p.person===owner);
    สมาชิก = BZM ในฮับ จัดเข้าทีมตามแบรนด์ที่ดูแล · แอดมินย้ายทีมได้ (config/teams)
    ฮับไม่แยก Santa Fe KT / FS: BZM ซานตาเฟ่เริ่มที่ KT ส่วน FS แอดมินจัดคนเอง · โนมิมาโช = Top Secret Cafe + Ramen
    แผนเก็บแยกที่ col 'tplans' ผูกกับรหัสฮับ ไม่ปนกับแผนของทีม Training */
-const GROUPS=[{k:'kt',l:'Santa Fe KT',brands:['santafe'],br:'santafe'},{k:'fs',l:'Santa Fe FS',brands:[],vp:['santafe']},{k:'jd',l:'เจ๊แดง',brands:['jaedaeng'],br:'jaedaeng'},{k:'yama',l:'ยามะจัง',brands:['yamachan'],br:'yamachan'},{k:'nomi',l:'โนมิมาโช',brands:['topsecretcafe','topsecretramen'],br:'topsecret'}];
+const GROUPS=[{k:'kt',l:'Santa Fe KT',s:'KT',brands:['santafe'],br:'santafe'},{k:'fs',l:'Santa Fe FS',s:'FS',brands:[],vp:['santafe']},{k:'jd',l:'เจ๊แดง',s:'เจ๊แดง',brands:['jaedaeng'],br:'jaedaeng'},{k:'yama',l:'ยามะจัง',s:'ยามะ',brands:['yamachan'],br:'yamachan'},{k:'nomi',l:'โนมิมาโช',s:'โนมิ',brands:['topsecretcafe','topsecretramen'],br:'topsecret'}];
 let grp='tr', groups=[], me={code:'',role:'',brands:[],board:false}, teamAssign={}, assignReady=false, teamPlans=[], usersReady=false, started=false;
 let trTeam=DEFAULT_TEAM.slice(), trP={seeAll:false,canAddOwn:false,canEditAll:false,canWrite:false,canMgr:false}, brandView=false, brandOwn=false;
 const grpOf=k=>GROUPS.find(g=>g.k===k);
@@ -796,7 +817,7 @@ async function refreshVisit(){
 const todayISO=()=>{ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
 const mkey=()=>Y+'-'+String(M+1).padStart(2,'0');
 /* หมวดเลือกได้ว่าใช้กับทีมไหน (c.g) · ไม่มี g = ทุกทีม */
-const CAT_TEAMS=[['tr','Training'],...GROUPS.map(g=>[g.k,g.l])];
+const CAT_TEAMS=[['tr','Training','เทรน'],...GROUPS.map(g=>[g.k,g.l,g.s])];
 const teamCats=()=>{ const L=cats.filter(c=>!c.g||c.g.includes(grp)); return L.length?L:cats; };
 /* แถบหมวดรวมหมวดที่แผนเก่าของทีมนี้ใช้อยู่ด้วย จะได้ปิด/เปิดดูได้ */
 const shownCats=()=>{ const L=teamCats(); return cats.filter(c=>L.includes(c)||plans.some(p=>p.type===c.k)); };
@@ -938,18 +959,24 @@ function askBox({icon='❔',title,msg='',danger=false,input=null}){
     /* คลิกนอกกล่องไม่ปิด · ปิดได้ด้วยปุ่มยกเลิกหรือบันทึก/ตกลงเท่านั้น */
   });
 }
+let mgrTab='people', catOpen='';   /* แท็บและหมวดที่กางอยู่ในป๊อปอัปจัดการ */
 function paintMgr(){
   const userTxt=code=>{ const u=hubUsers.find(x=>x.code===String(code)); return u?(u.nick||u.name||u.code):'รหัส '+code; };
   const teamRows=team.map(n=>{ const c=plans.filter(p=>p.person===n).length, lk=teamCodes[n]; return `<div class="mg-row"><div class="tx">${esc(n)}<small>${c} แผน · ${lk?'🔗 '+esc(userTxt(lk)):(MEMBER_BY_CODE_NAMES.includes(n)?'ผูกรหัสไว้แล้ว':'ยังไม่ผูกผู้ใช้ฮับ')}</small></div><button class="ic" data-tlink="${esc(n)}" aria-label="ผูกกับผู้ใช้ฮับ" title="ผูกกับผู้ใช้ฮับ">🔗</button><button class="ic" data-tedit="${esc(n)}" aria-label="แก้ไขชื่อ">✎</button><button class="ic danger" data-tdel="${esc(n)}" aria-label="ลบ">✕</button></div>`; }).join('');
-  const catRows=cats.map(c=>{ const n=catUsed(c.k); return `<div class="mg-row"><span class="sw" style="background:${esc(c.c)}"></span><div class="tx">${esc(c.l)}<small style="white-space:normal">${n} แผน · ${c.g?esc(CAT_TEAMS.filter(t=>c.g.includes(t[0])).map(t=>t[1]).join(', ')):'ทุกทีม'}</small></div><button class="ic sm" data-cup="${esc(c.k)}" aria-label="เลื่อนขึ้น">▲</button><button class="ic sm" data-cdn="${esc(c.k)}" aria-label="เลื่อนลง">▼</button><button class="ic" data-cedit="${esc(c.k)}" aria-label="แก้ไข">✎</button><button class="ic danger" data-cdel="${esc(c.k)}" aria-label="ลบ">✕</button></div>`; }).join('');
-  const asgOf=L=>L.slice().sort((a,b)=>bzmLabel(a).localeCompare(bzmLabel(b),'th')).map(u=>{ const T=teamsOf(u); return `<div class="mg-row"><div class="tx" style="white-space:normal">${esc(bzmLabel(u))}<div class="asg" role="group" aria-label="ทีมของ ${esc(bzmLabel(u))}">${GROUPS.map(g=>`<button type="button" data-asg="${esc(u.code)}|${g.k}" aria-pressed="${T.includes(g.k)}">${esc(g.l)}</button>`).join('')}</div></div></div>`; }).join('');
-  const asgRows=asgOf(bzms()), vps=hubUsers.filter(u=>u.role==='vp');
-  const left=grp==='tr'?`<div class="mg-h">ทีม Training <em>${team.length}</em></div>${teamRows}<button class="mini addrow" id="addTeam">+ เพิ่มสมาชิก</button>`
-    :`<div class="mg-h">BZM อยู่ทีมไหน <em>${bzms().length}</em></div>${asgRows||'<div class="empty">ยังโหลดรายชื่อ BZM จากฮับไม่ได้</div>'}${vps.length?`<div class="mg-h" style="margin-top:16px">VP ดูทีมไหนได้ <em>${vps.length}</em></div>${asgOf(vps)}`:''}`;
-  $('mgrBody').innerHTML=`<div class="mg-cols">
-    <div class="mg-col">${left}</div>
-    <div class="mg-col"><div class="mg-h">หมวดงาน <em>${cats.length}</em></div>${catRows}<button class="mini addrow" id="addCat">+ เพิ่มหมวด</button></div>
-  </div>`;
+  const head=(f,L,cls='')=>`<table class="tk ${cls}"><thead><tr><th scope="col">${f}</th>${L.map(t=>`<th scope="col"><span class="lg">${esc(t[1])}</span><span class="sh">${esc(t[2])}</span></th>`).join('')}</tr></thead><tbody>`;
+  const tick=(attr,v,on,label)=>`<td><button type="button" class="ck" ${attr}="${esc(v)}" aria-pressed="${on}" aria-label="${esc(label)}"><i></i></button></td>`;
+  const asgOf=L=>L.slice().sort((a,b)=>bzmLabel(a).localeCompare(bzmLabel(b),'th')).map(u=>{ const T=teamsOf(u), n=bzmLabel(u); return `<tr><td>${esc(n)}</td>${GROUPS.map(g=>tick('data-asg',u.code+'|'+g.k,T.includes(g.k),n+' '+g.l)).join('')}</tr>`; }).join('');
+  const vps=hubUsers.filter(u=>u.role==='vp'), tr=grp==='tr';
+  const catRows=cats.map(c=>{ const op=catOpen===c.k; return `<tr><td><button type="button" class="cn2" data-copen="${esc(c.k)}" aria-expanded="${op}"><i style="background:${esc(c.c)}"></i><span>${esc(c.l)}</span><b>${op?'▴':'▾'}</b></button></td>${CAT_TEAMS.map(t=>tick('data-cgt',c.k+'|'+t[0],!c.g||c.g.includes(t[0]),c.l+' '+t[1])).join('')}</tr>`+(op?`<tr><td colspan="${CAT_TEAMS.length+1}"><div class="cact"><small>เดือนนี้มี ${catUsed(c.k)} แผน</small><button data-cup="${esc(c.k)}" aria-label="เลื่อนขึ้น">▲</button><button data-cdn="${esc(c.k)}" aria-label="เลื่อนลง">▼</button><button data-cedit="${esc(c.k)}">แก้ชื่อ / สี</button><button class="danger" data-cdel="${esc(c.k)}">ลบ</button></div></td></tr>`:''); }).join('');
+  $('mgrTabs').innerHTML=[['people',tr?'ทีม Training':'คนในทีม',tr?team.length:bzms().length+vps.length],['cats','หมวดงาน',cats.length]].map(([k,l,n])=>`<button type="button" data-mtab="${k}" class="${mgrTab===k?'on':''}" aria-pressed="${mgrTab===k}">${l}<em>${n}</em></button>`).join('');
+  /* วาดใหม่ทุกครั้งที่ติ๊ก จึงคืนโฟกัสให้ปุ่มเดิม คนที่ใช้คีย์บอร์ดจะได้ไม่หลุดตำแหน่ง */
+  const fa=['data-asg','data-cgt','data-copen','data-cup','data-cdn'].map(a=>[a,document.activeElement&&document.activeElement.getAttribute(a)]).find(x=>x[1]);
+  $('mgrBody').innerHTML=mgrTab==='cats'
+    ?head('หมวด',CAT_TEAMS,'cats7')+catRows+'</tbody></table><button class="mini addrow" id="addCat">+ เพิ่มหมวด</button>'
+    :tr?`<div class="mg-col mg-list">${teamRows}<button class="mini addrow" id="addTeam">+ เพิ่มสมาชิก</button></div>`
+    :bzms().length?head('BZM',GROUPS.map(g=>[g.k,g.l,g.s]))+asgOf(bzms())+(vps.length?`<tr class="sec"><td colspan="${GROUPS.length+1}">VP ดูทีมไหนได้</td></tr>${asgOf(vps)}`:'')+'</tbody></table>'
+    :'<div class="empty" style="padding:24px 0">ยังโหลดรายชื่อ BZM จากฮับไม่ได้ ลองรีเฟรชหน้า</div>';
+  if(fa){ const b=[...$('mgrBody').querySelectorAll(`[${fa[0]}]`)].find(x=>x.getAttribute(fa[0])===fa[1]); if(b) b.focus({preventScroll:true}); }
 }
 /* มือถือ: รายการของทั้งเดือนจัดกลุ่มตามวัน */
 let agendaAutoKey=null;   /* เดือนที่เลื่อนรายการไปวันนี้แล้ว */
@@ -1131,6 +1158,15 @@ document.addEventListener('click',async e=>{
   if(t.closest('.goOut')) return hubLogout();
   const gb=t.closest('[data-grp]'); if(gb) return setGrp(gb.dataset.grp);
   const ab=t.closest('[data-asg]'); if(ab){ if(!canMgr) return toast('เฉพาะแอดมินที่จัดทีมได้'); if(!assignReady) return toast('ยังโหลดข้อมูลทีมไม่เสร็จ ลองใหม่อีกครั้ง'); const [cd,k]=ab.dataset.asg.split('|'); try{ await saveAssign(cd,k); toast('จัดทีมแล้ว'); }catch(err){ toast('บันทึกไม่สำเร็จ'); } return; }
+  const mt=t.closest('[data-mtab]'); if(mt){ mgrTab=mt.dataset.mtab; paintMgr(); $('mgrBody').scrollTop=0; return; }
+  const co=t.closest('[data-copen]'); if(co){ catOpen=catOpen===co.dataset.copen?'':co.dataset.copen; paintMgr(); return; }
+  const cg=t.closest('[data-cgt]'); if(cg){
+    if(!canMgr) return toast('เฉพาะแอดมินที่จัดการหมวดงานได้');
+    const [ck,tk]=cg.dataset.cgt.split('|'), c=cats.find(x=>x.k===ck); if(!c) return;
+    const now=c.g||CAT_TEAMS.map(x=>x[0]), teams=CAT_TEAMS.map(x=>x[0]).filter(x=>x===tk?!now.includes(x):now.includes(x));
+    if(!teams.length) return toast('หมวดต้องใช้กับอย่างน้อย 1 ทีม');
+    const sv=saveCats(cats.map(x=>x.k===ck?{k:x.k,l:x.l,c:x.c,...catTeams({teams})}:x)); paintAll();
+    try{ await sv; }catch(err){ toast('บันทึกไม่สำเร็จ'); } return; }
   if(t.closest('#prev')) return shift(-1);
   if(t.closest('#next')) return shift(1);
   if(t.closest('#mprev')) return shift(-1);
