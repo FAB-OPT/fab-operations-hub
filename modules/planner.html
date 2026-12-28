@@ -592,14 +592,13 @@ let canEditAll=false, canAddOwn=false;
 const canEditPlan=p=>canEditAll||(canAddOwn&&!!owner&&p.person===owner);
 /* ───── ทีมแบรนด์ (BZM) ─────
    สมาชิก = BZM ในฮับ จัดเข้าทีมตามแบรนด์ที่ดูแล · แอดมินย้ายทีมได้ (config/teams)
-   ฮับไม่แยก Santa Fe KT / FS และยังไม่มีโนมิมาโชในทะเบียน: BZM ซานตาเฟ่เริ่มที่ KT ส่วนอีก 2 ทีมแอดมินจัดคนเอง (หรือเข้าเองเมื่อมีแบรนด์นั้นในทะเบียน)
+   ฮับไม่แยก Santa Fe KT / FS: BZM ซานตาเฟ่เริ่มที่ KT ส่วน FS แอดมินจัดคนเอง · โนมิมาโช = Top Secret Cafe + Ramen
    แผนเก็บแยกที่ col 'tplans' ผูกกับรหัสฮับ ไม่ปนกับแผนของทีม Training */
-const GROUPS=[{k:'kt',l:'Santa Fe KT',brand:'santafe',vp:['santafe'],br:'santafe'},{k:'fs',l:'Santa Fe FS',re:/\bfs\b/i,vp:['santafe']},{k:'jd',l:'เจ๊แดง',brand:'jaedaeng',vp:['jaedaeng'],br:'jaedaeng'},{k:'nomi',l:'โนมิมาโช',re:/nomi|โนมิ/i,vp:[]}];
-let grp='tr', groups=[], me={code:'',role:'',brands:[],board:false}, teamAssign={}, assignReady=false, teamPlans=[], brandReg=[], usersReady=false, started=false;
+const GROUPS=[{k:'kt',l:'Santa Fe KT',brands:['santafe'],br:'santafe'},{k:'fs',l:'Santa Fe FS',brands:[],vp:['santafe']},{k:'jd',l:'เจ๊แดง',brands:['jaedaeng'],br:'jaedaeng'},{k:'yama',l:'ยามะจัง',brands:['yamachan'],br:'yamachan'},{k:'nomi',l:'โนมิมาโช',brands:['topsecretcafe','topsecretramen'],br:'topsecret'}];
+let grp='tr', groups=[], me={code:'',role:'',brands:[],board:false}, teamAssign={}, assignReady=false, teamPlans=[], usersReady=false, started=false;
 let trTeam=DEFAULT_TEAM.slice(), trP={seeAll:false,canAddOwn:false,canEditAll:false,canWrite:false,canMgr:false}, brandView=false, brandOwn=false;
 const grpOf=k=>GROUPS.find(g=>g.k===k);
-const grpBrand=g=>g.brand||(b=>b?b.key:'')(brandReg.find(b=>g.re.test(b.key+' '+(b.name||''))));
-const teamsOf=u=>Array.isArray(teamAssign[u.code])?teamAssign[u.code]:GROUPS.filter(g=>{ const b=grpBrand(g); return b&&(u.brands||[]).includes(b); }).map(g=>g.k);
+const teamsOf=u=>Array.isArray(teamAssign[u.code])?teamAssign[u.code]:GROUPS.filter(g=>g.brands.some(b=>(u.brands||[]).includes(b))).map(g=>g.k);
 const bzms=()=>hubUsers.filter(u=>u.role==='bzm');
 const bzmLabel=u=>{ const n=u.nick||u.name||u.code; return bzms().filter(x=>(x.nick||x.name)===n).length>1?`${n} (${u.name&&u.name!==n?u.name:u.code})`:n; };
 const meUser=()=>hubUsers.find(u=>u.code===me.code)||{code:me.code,role:me.role,brands:me.brands,nick:meNames[0]||'',name:meNames[1]||''};
@@ -608,8 +607,8 @@ const grpMembers=k=>{ const L=bzms().filter(u=>teamsOf(u).includes(k)); if(me.ro
 function myGroups(){
   const out=(trP.seeAll||trP.canWrite||trP.canMgr||!!MEMBER_BY_CODE[me.code]||trTeam.some(n=>String(teamCodes[n]||'')===me.code))?['tr']:[];
   GROUPS.forEach(g=>{
-    const vp=me.role==='vp'&&!me.board, b=grpBrand(g);
-    if(trP.canEditAll||trP.canMgr||(brandView&&(!vp||g.vp.concat(b||[]).some(x=>me.brands.includes(x))))||(brandOwn&&me.role==='bzm'&&teamsOf(meUser()).includes(g.k))) out.push(g.k); });
+    const vp=me.role==='vp'&&!me.board;
+    if(trP.canEditAll||trP.canMgr||(brandView&&(!vp||(g.vp||g.brands).some(x=>me.brands.includes(x))))||(brandOwn&&me.role==='bzm'&&teamsOf(meUser()).includes(g.k))) out.push(g.k); });
   return out;
 }
 /* ตั้งรายชื่อทีมและสิทธิ์ตามแท็บที่เปิดอยู่ (ตัวแปรชุดเดิมที่ทั้งหน้าใช้) */
@@ -655,7 +654,7 @@ async function loadBranches(){
     if(!res||!res.ok) return;
     const users=Array.isArray(res.users)?res.users:[];
     hubUsers=users.filter(u=>u&&u.code).map(u=>({code:String(u.code),nick:String(u.nick||'').trim(),name:String(u.name||'').trim(),role:String(u.role||''),brands:Array.isArray(u.brands)&&u.brands.length?u.brands.slice():u.crossBrand?(res.brands||[]).map(b=>b.key):u.brand?[u.brand]:[]}));
-    brandReg=Array.isArray(res.brands)?res.brands.filter(b=>b&&b.key):[]; usersReady=true;
+    usersReady=true;
     const bzmName=nick=>{ const n=String(nick||'').trim(); if(!n) return ''; const hit=users.find(u=>u&&u.role==='bzm'&&String(u.nick||'').trim()===n); return (hit&&String(hit.name||'').trim())||n; };
     if(Array.isArray(res.jaedaengBranches)) BRANCHES.jaedaeng=res.jaedaengBranches.filter(b=>b&&b.name).map(b=>{
       const nm=(b.manager||'').trim().replace(/^(นางสาว|นาง|นาย|น\.ส\.|ดร\.|ด\.ช\.|ด\.ญ\.)\s*/,'').trim(), nick=(b.managerNick||'').trim();
@@ -666,9 +665,11 @@ async function loadBranches(){
       BRANCHES.santafe=Object.keys(sf.branches).filter(c=>String(c).startsWith('50')&&st[c]!=='closed').sort().map(c=>({name:`${c} ${sf.branches[c]}`.trim(), bzm:bzmName(bz[c])}));
       /* ยามะจัง (รหัส 60) และ Top Secret จากทะเบียนสาขาเดียวกันของฮับ */
       const bm=sf.brandMap||{};
+      /* ชื่อสาขา Top Secret ในทะเบียนไม่มีชื่อแบรนด์ (คาเฟ่กับราเมงชื่อซ้ำกันได้) จึงดูแบรนด์จากเลขขึ้นต้นแล้วใส่ชื่อแบรนด์ให้ */
+      const tsOf=c=>(res.brands||[]).find(b=>b&&/^topsecret/.test(b.key)&&(b.prefixes||[]).some(x=>x&&String(bm[c]||c).startsWith(String(x))));
       Object.keys(sf.branches).filter(c=>st[c]!=='closed').sort().forEach(c=>{
-        const nm=String(sf.branches[c]||'').trim(), key=bm[c]||'';
-        const bk=(key==='topsecret'||/top\s*secret/i.test(nm))?'topsecret':((key==='yamachan'||String(c).startsWith('60'))?'yamachan':'');
+        const raw=String(sf.branches[c]||'').trim(), key=bm[c]||'', ts=tsOf(c), nm=ts&&!/top\s*secret/i.test(raw)?`${ts.name||'Top Secret'} ${raw}`:raw;
+        const bk=(ts||key==='topsecret'||/top\s*secret/i.test(nm))?'topsecret':((key==='yamachan'||String(c).startsWith('60'))?'yamachan':'');
         /* ยามะจังใช้ชื่อเดียวกับระบบ Visit: Yamachan <ชื่อสาขา> ไม่มีรหัส */
         if(bk) BRANCHES[bk].push(bk==='yamachan'?{name:'Yamachan '+(nm||c).replace(/^yamachan\s+/i,''), code:c, bzm:bzmName(bz[c])}:{name:`${c} ${nm}`.trim(), bzm:bzmName(bz[c])});
       });
@@ -1227,7 +1228,7 @@ async function start(){
     if(execView){ seeAll=true; canAddOwn=false; canEditAll=false; canWrite=false; canMgr=false; }
     me={code,role,brands:Array.isArray(sess&&sess.brands)?sess.brands.slice():sess&&sess.brand?[sess.brand]:[],board:!!(sess&&sess.position==='board')};
     brandView=HubMod.can('planner','brand-view',PLANNER_PERM_DEFAULTS); brandOwn=HubMod.can('planner','brand-own',PLANNER_PERM_DEFAULTS);
-    trP={seeAll,canAddOwn,canEditAll,canWrite,canMgr}; brandReg=(HubMod.Cfg.data&&HubMod.Cfg.data.brands)||[]; started=true; regroup();
+    trP={seeAll,canAddOwn,canEditAll,canWrite,canMgr}; started=true; regroup();
     db=makeDb(client);
     visitClient=client;
     loadBranches();
