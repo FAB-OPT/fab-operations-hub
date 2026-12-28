@@ -598,17 +598,17 @@ const GROUPS=[{k:'kt',l:'Santa Fe KT',brands:['santafe'],br:'santafe'},{k:'fs',l
 let grp='tr', groups=[], me={code:'',role:'',brands:[],board:false}, teamAssign={}, assignReady=false, teamPlans=[], usersReady=false, started=false;
 let trTeam=DEFAULT_TEAM.slice(), trP={seeAll:false,canAddOwn:false,canEditAll:false,canWrite:false,canMgr:false}, brandView=false, brandOwn=false;
 const grpOf=k=>GROUPS.find(g=>g.k===k);
-const teamsOf=u=>Array.isArray(teamAssign[u.code])?teamAssign[u.code]:GROUPS.filter(g=>g.brands.some(b=>(u.brands||[]).includes(b))).map(g=>g.k);
+const teamsOf=u=>Array.isArray(teamAssign[u.code])?teamAssign[u.code]:GROUPS.filter(g=>(u.role==='vp'&&g.vp||g.brands).some(b=>(u.brands||[]).includes(b))).map(g=>g.k);
 const bzms=()=>hubUsers.filter(u=>u.role==='bzm');
 const bzmLabel=u=>{ const n=u.nick||u.name||u.code; return bzms().filter(x=>(x.nick||x.name)===n).length>1?`${n} (${u.name&&u.name!==n?u.name:u.code})`:n; };
 const meUser=()=>hubUsers.find(u=>u.code===me.code)||{code:me.code,role:me.role,brands:me.brands,nick:meNames[0]||'',name:meNames[1]||''};
 const grpMembers=k=>{ const L=bzms().filter(u=>teamsOf(u).includes(k)); if(me.role==='bzm'&&me.code&&teamsOf(meUser()).includes(k)&&!L.some(u=>u.code===me.code)) L.push(meUser()); return L; };
-/* ทีมที่ผู้ใช้คนนี้เปิดได้: แอดมิน COO บอร์ด = ทุกทีม · VP = แบรนด์ที่ดูแล · BZM = ทีมของตัวเอง */
+/* ทีมที่ผู้ใช้คนนี้เปิดได้: แอดมิน COO บอร์ด = ทุกทีม · VP = แบรนด์ที่ดูแล หรือทีมที่แอดมินเลือกให้ · BZM = ทีมของตัวเอง */
 function myGroups(){
   const out=(trP.seeAll||trP.canWrite||trP.canMgr||!!MEMBER_BY_CODE[me.code]||trTeam.some(n=>String(teamCodes[n]||'')===me.code))?['tr']:[];
   GROUPS.forEach(g=>{
     const vp=me.role==='vp'&&!me.board;
-    if(trP.canEditAll||trP.canMgr||(brandView&&(!vp||(g.vp||g.brands).some(x=>me.brands.includes(x))))||(brandOwn&&me.role==='bzm'&&teamsOf(meUser()).includes(g.k))) out.push(g.k); });
+    if(trP.canEditAll||trP.canMgr||(brandView&&(!vp||teamsOf(meUser()).includes(g.k)))||(brandOwn&&me.role==='bzm'&&teamsOf(meUser()).includes(g.k))) out.push(g.k); });
   return out;
 }
 /* ตั้งรายชื่อทีมและสิทธิ์ตามแท็บที่เปิดอยู่ (ตัวแปรชุดเดิมที่ทั้งหน้าใช้) */
@@ -942,9 +942,10 @@ function paintMgr(){
   const userTxt=code=>{ const u=hubUsers.find(x=>x.code===String(code)); return u?(u.nick||u.name||u.code):'รหัส '+code; };
   const teamRows=team.map(n=>{ const c=plans.filter(p=>p.person===n).length, lk=teamCodes[n]; return `<div class="mg-row"><div class="tx">${esc(n)}<small>${c} แผน · ${lk?'🔗 '+esc(userTxt(lk)):(MEMBER_BY_CODE_NAMES.includes(n)?'ผูกรหัสไว้แล้ว':'ยังไม่ผูกผู้ใช้ฮับ')}</small></div><button class="ic" data-tlink="${esc(n)}" aria-label="ผูกกับผู้ใช้ฮับ" title="ผูกกับผู้ใช้ฮับ">🔗</button><button class="ic" data-tedit="${esc(n)}" aria-label="แก้ไขชื่อ">✎</button><button class="ic danger" data-tdel="${esc(n)}" aria-label="ลบ">✕</button></div>`; }).join('');
   const catRows=cats.map(c=>{ const n=catUsed(c.k); return `<div class="mg-row"><span class="sw" style="background:${esc(c.c)}"></span><div class="tx">${esc(c.l)}<small style="white-space:normal">${n} แผน · ${c.g?esc(CAT_TEAMS.filter(t=>c.g.includes(t[0])).map(t=>t[1]).join(', ')):'ทุกทีม'}</small></div><button class="ic sm" data-cup="${esc(c.k)}" aria-label="เลื่อนขึ้น">▲</button><button class="ic sm" data-cdn="${esc(c.k)}" aria-label="เลื่อนลง">▼</button><button class="ic" data-cedit="${esc(c.k)}" aria-label="แก้ไข">✎</button><button class="ic danger" data-cdel="${esc(c.k)}" aria-label="ลบ">✕</button></div>`; }).join('');
-  const asgRows=bzms().slice().sort((a,b)=>bzmLabel(a).localeCompare(bzmLabel(b),'th')).map(u=>{ const T=teamsOf(u); return `<div class="mg-row"><div class="tx" style="white-space:normal">${esc(bzmLabel(u))}<div class="asg" role="group" aria-label="ทีมของ ${esc(bzmLabel(u))}">${GROUPS.map(g=>`<button type="button" data-asg="${esc(u.code)}|${g.k}" aria-pressed="${T.includes(g.k)}">${esc(g.l)}</button>`).join('')}</div></div></div>`; }).join('');
+  const asgOf=L=>L.slice().sort((a,b)=>bzmLabel(a).localeCompare(bzmLabel(b),'th')).map(u=>{ const T=teamsOf(u); return `<div class="mg-row"><div class="tx" style="white-space:normal">${esc(bzmLabel(u))}<div class="asg" role="group" aria-label="ทีมของ ${esc(bzmLabel(u))}">${GROUPS.map(g=>`<button type="button" data-asg="${esc(u.code)}|${g.k}" aria-pressed="${T.includes(g.k)}">${esc(g.l)}</button>`).join('')}</div></div></div>`; }).join('');
+  const asgRows=asgOf(bzms()), vps=hubUsers.filter(u=>u.role==='vp');
   const left=grp==='tr'?`<div class="mg-h">ทีม Training <em>${team.length}</em></div>${teamRows}<button class="mini addrow" id="addTeam">+ เพิ่มสมาชิก</button>`
-    :`<div class="mg-h">BZM อยู่ทีมไหน <em>${bzms().length}</em></div>${asgRows||'<div class="empty">ยังโหลดรายชื่อ BZM จากฮับไม่ได้</div>'}`;
+    :`<div class="mg-h">BZM อยู่ทีมไหน <em>${bzms().length}</em></div>${asgRows||'<div class="empty">ยังโหลดรายชื่อ BZM จากฮับไม่ได้</div>'}${vps.length?`<div class="mg-h" style="margin-top:16px">VP ดูทีมไหนได้ <em>${vps.length}</em></div>${asgOf(vps)}`:''}`;
   $('mgrBody').innerHTML=`<div class="mg-cols">
     <div class="mg-col">${left}</div>
     <div class="mg-col"><div class="mg-h">หมวดงาน <em>${cats.length}</em></div>${catRows}<button class="mini addrow" id="addCat">+ เพิ่มหมวด</button></div>
