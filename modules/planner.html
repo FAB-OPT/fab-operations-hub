@@ -795,6 +795,13 @@ async function refreshVisit(){
 }
 const todayISO=()=>{ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
 const mkey=()=>Y+'-'+String(M+1).padStart(2,'0');
+/* หมวดเลือกได้ว่าใช้กับทีมไหน (c.g) · ไม่มี g = ทุกทีม */
+const CAT_TEAMS=[['tr','Training'],...GROUPS.map(g=>[g.k,g.l])];
+const teamCats=()=>{ const L=cats.filter(c=>!c.g||c.g.includes(grp)); return L.length?L:cats; };
+/* แถบหมวดรวมหมวดที่แผนเก่าของทีมนี้ใช้อยู่ด้วย จะได้ปิด/เปิดดูได้ */
+const shownCats=()=>{ const L=teamCats(); return cats.filter(c=>L.includes(c)||plans.some(p=>p.type===c.k)); };
+const catUsed=k=>plans.concat(grp==='tr'?teamPlans:dbPlans.concat(visitPlans,teamPlans.filter(p=>p.team!==grp))).filter(p=>p.type===k).length;
+const catTeams=r=>r.teams.length===CAT_TEAMS.length?{}:{g:r.teams};
 const catOf=k=>cats.find(c=>c.k===k)||{k,l:k,c:'#9ca3af'};
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
 const $=id=>document.getElementById(id);
@@ -840,7 +847,7 @@ function paintTeam(){
   $('mpeople').innerHTML=(seeAll?`<button class="pill all ${!person?'on':''}" data-p="">ทั้งทีม</button>`:'')+teamVis().map(n=>`<button class="pill ${person===n?'on':''}" data-p="${esc(n)}">${esc(n)}</button>`).join('');
 }
 function paintCats(){
-  $('cats').innerHTML=cats.map(c=>`<label class="cat" style="--c:${c.c}"><input type="checkbox" data-c="${esc(c.k)}" ${catOff.has(c.k)?'':'checked'}><span class="cn">${esc(c.l)}</span></label>`).join('');
+  $('cats').innerHTML=shownCats().map(c=>`<label class="cat" style="--c:${c.c}"><input type="checkbox" data-c="${esc(c.k)}" ${catOff.has(c.k)?'':'checked'}><span class="cn">${esc(c.l)}</span></label>`).join('');
 }
 function evHtml(p){ const c=catOf(p.type); return `<div class="evw" style="--c:${c.c}"><span class="evd"></span>${!person?`<span class="evn">${esc(p.person)}</span>`:''}<button class="ev" style="--c:${c.c}" data-id="${esc(p.id)}" title="${esc(p.person)} · ${esc(p.title)}">${esc(p.title)}</button></div>`; }
 function paintGrid(){
@@ -887,7 +894,7 @@ function paintStrip(){
     const iso=`${Y}-${String(M+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
     return `<button class="dayb ${wkend(d)?'we':''} ${d===d0?'on':''} ${iso===todayISO()&&d!==d0?'today':''}" data-md="${d}"><b>${d}</b><span class="dots">${dots}</span></button>`;
   }).join('');
-  $('strip').insertAdjacentHTML('beforeend',`<div class="mlegend">${cats.map(c=>`<span><i style="background:${esc(c.c)}"></i>${esc(c.l)}</span>`).join('')}</div>`);
+  $('strip').insertAdjacentHTML('beforeend',`<div class="mlegend">${shownCats().map(c=>`<span><i style="background:${esc(c.c)}"></i>${esc(c.l)}</span>`).join('')}</div>`);
   const act=document.querySelector('.dayb.on'); if(act) act.scrollIntoView({inline:'center',block:'nearest'});
   const dow=(mon()+d0-1)%7;
   const hd=`${Y}-${String(M+1).padStart(2,'0')}-${String(d0).padStart(2,'0')}`, hl=holLabel(hd);
@@ -912,7 +919,8 @@ function askBox({icon='❔',title,msg='',danger=false,input=null}){
     $('askM').textContent=msg; $('askM').hidden=!msg;
     $('askF').innerHTML=input?(input.options
       ?`<label class="field"><span>${esc(input.label)}</span><select id="askV">${input.options.map(o=>`<option value="${esc(o.v)}" ${String(o.v)===String(input.value||'')?'selected':''}>${esc(o.l)}</option>`).join('')}</select></label>`
-      :`<label class="field"><span>${esc(input.label)}</span><input id="askV" value="${esc(input.value||'')}" autocomplete="off"></label>`)+(input.color?`<label class="field"><span>สีหมวด</span><input id="askC" type="color" value="${esc(input.color)}"></label>`:''):'';
+      :`<label class="field"><span>${esc(input.label)}</span><input id="askV" value="${esc(input.value||'')}" autocomplete="off"></label>`)+(input.color?`<label class="field"><span>สีหมวด</span><input id="askC" type="color" value="${esc(input.color)}"></label>`:'')+(input.teams?`<div class="field"><span>ใช้กับทีม</span><div class="asg" role="group" aria-label="ใช้กับทีม">${CAT_TEAMS.map(([k,l])=>`<button type="button" data-cg="${k}" aria-pressed="${input.teams.includes(k)}">${esc(l)}</button>`).join('')}</div><small id="askTe" role="alert" style="color:#b91c1c;font-weight:700" hidden>เลือกอย่างน้อย 1 ทีม</small></div>`:''):'';
+    $('askF').onclick=e=>{ const b=e.target.closest('[data-cg]'); if(b){ b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true'); $('askTe').hidden=true; } };
     ok.textContent=input?'บันทึก':(danger?'ลบ':'ตกลง');
     ok.className='btn '+(danger?'solid':'pri');
     box.hidden=false;
@@ -922,7 +930,9 @@ function askBox({icon='❔',title,msg='',danger=false,input=null}){
       if(!input) return done(true);
       const name=$('askV').value.trim();
       if(!name && !input.allowEmpty) return $('askV').focus();
-      done({name,color:input.color?$('askC').value:null});
+      const teams=[...$('askF').querySelectorAll('[data-cg][aria-pressed=true]')].map(b=>b.dataset.cg);
+      if(input.teams&&!teams.length){ $('askTe').hidden=false; return; }
+      done({name,color:input.color?$('askC').value:null,teams});
     };
     no.onclick=()=>done(input?null:false);
     /* คลิกนอกกล่องไม่ปิด · ปิดได้ด้วยปุ่มยกเลิกหรือบันทึก/ตกลงเท่านั้น */
@@ -931,7 +941,7 @@ function askBox({icon='❔',title,msg='',danger=false,input=null}){
 function paintMgr(){
   const userTxt=code=>{ const u=hubUsers.find(x=>x.code===String(code)); return u?(u.nick||u.name||u.code):'รหัส '+code; };
   const teamRows=team.map(n=>{ const c=plans.filter(p=>p.person===n).length, lk=teamCodes[n]; return `<div class="mg-row"><div class="tx">${esc(n)}<small>${c} แผน · ${lk?'🔗 '+esc(userTxt(lk)):(MEMBER_BY_CODE_NAMES.includes(n)?'ผูกรหัสไว้แล้ว':'ยังไม่ผูกผู้ใช้ฮับ')}</small></div><button class="ic" data-tlink="${esc(n)}" aria-label="ผูกกับผู้ใช้ฮับ" title="ผูกกับผู้ใช้ฮับ">🔗</button><button class="ic" data-tedit="${esc(n)}" aria-label="แก้ไขชื่อ">✎</button><button class="ic danger" data-tdel="${esc(n)}" aria-label="ลบ">✕</button></div>`; }).join('');
-  const catRows=cats.map(c=>{ const n=plans.filter(p=>p.type===c.k).length; return `<div class="mg-row"><span class="sw" style="background:${esc(c.c)}"></span><div class="tx">${esc(c.l)}<small>${n} แผน</small></div><button class="ic sm" data-cup="${esc(c.k)}" aria-label="เลื่อนขึ้น">▲</button><button class="ic sm" data-cdn="${esc(c.k)}" aria-label="เลื่อนลง">▼</button><button class="ic" data-cedit="${esc(c.k)}" aria-label="แก้ไข">✎</button><button class="ic danger" data-cdel="${esc(c.k)}" aria-label="ลบ">✕</button></div>`; }).join('');
+  const catRows=cats.map(c=>{ const n=catUsed(c.k); return `<div class="mg-row"><span class="sw" style="background:${esc(c.c)}"></span><div class="tx">${esc(c.l)}<small style="white-space:normal">${n} แผน · ${c.g?esc(CAT_TEAMS.filter(t=>c.g.includes(t[0])).map(t=>t[1]).join(', ')):'ทุกทีม'}</small></div><button class="ic sm" data-cup="${esc(c.k)}" aria-label="เลื่อนขึ้น">▲</button><button class="ic sm" data-cdn="${esc(c.k)}" aria-label="เลื่อนลง">▼</button><button class="ic" data-cedit="${esc(c.k)}" aria-label="แก้ไข">✎</button><button class="ic danger" data-cdel="${esc(c.k)}" aria-label="ลบ">✕</button></div>`; }).join('');
   const asgRows=bzms().slice().sort((a,b)=>bzmLabel(a).localeCompare(bzmLabel(b),'th')).map(u=>{ const T=teamsOf(u); return `<div class="mg-row"><div class="tx" style="white-space:normal">${esc(bzmLabel(u))}<div class="asg" role="group" aria-label="ทีมของ ${esc(bzmLabel(u))}">${GROUPS.map(g=>`<button type="button" data-asg="${esc(u.code)}|${g.k}" aria-pressed="${T.includes(g.k)}">${esc(g.l)}</button>`).join('')}</div></div></div>`; }).join('');
   const left=grp==='tr'?`<div class="mg-h">ทีม Training <em>${team.length}</em></div>${teamRows}<button class="mini addrow" id="addTeam">+ เพิ่มสมาชิก</button>`
     :`<div class="mg-h">BZM อยู่ทีมไหน <em>${bzms().length}</em></div>${asgRows||'<div class="empty">ยังโหลดรายชื่อ BZM จากฮับไม่ได้</div>'}`;
@@ -1034,7 +1044,8 @@ function openPlanDlg(id,dateIso){
   $('dlgTitle').textContent=p?'แก้ไขแผน':'เพิ่มแผน';
   const pOpts=canMgr?(p&&grp!=='tr'&&!team.includes(p.person)?team.concat(p.person):team):[owner].filter(Boolean);
   $('fPerson').innerHTML=pOpts.map(n=>`<option ${(p?p.person:(canMgr?(person||team[0]):owner))===n?'selected':''}>${esc(n)}</option>`).join('');
-  $('fType').innerHTML=cats.map(c=>`<option value="${esc(c.k)}" ${(p?p.type:cats[0]&&cats[0].k)===c.k?'selected':''}>${esc(c.l)}</option>`).join('');
+  const tc=teamCats(), fc=cats.filter(c=>tc.includes(c)||(p&&p.type===c.k));   /* แผนเก่าเก็บหมวดเดิมไว้ได้ แม้หมวดนั้นไม่ใช้กับทีมนี้แล้ว */
+  $('fType').innerHTML=fc.map(c=>`<option value="${esc(c.k)}" ${(p?p.type:fc[0]&&fc[0].k)===c.k?'selected':''}>${esc(c.l)}</option>`).join('');
   $('fDate').value=p?p.date:(dateIso||todayISO());
   const auto=p&&p.type==='visit'&&(p.branch||p.src==='visit');   /* หัวข้อ/สถานที่ที่ระบบตั้งจากสาขา ไม่ใช่ข้อความที่คนพิมพ์ */
   $('fTitle').value=p&&!auto?p.title:'';
@@ -1185,10 +1196,10 @@ document.addEventListener('click',async e=>{
   if(tdel){ const n=tdel.dataset.tdel, c=plans.filter(p=>p.person===n).length; if(!await askBox({icon:'👤',title:`ลบ ${n} ออกจากทีม?`,msg:c?`มีแผนของ ${n} อยู่ ${c} รายการ แผนจะยังอยู่ในระบบ`:'',danger:true})) return; await saveTeam(team.filter(x=>x!==n)); if(person===n) person=null; toast('ลบทีมแล้ว'); return; }
   if(t.closest('#addTeam')){ const r=await askBox({icon:'👤',title:'เพิ่มสมาชิกทีม',input:{label:'ชื่อสมาชิก'}}); if(!r) return; const name=r.name; if(team.includes(name)) return toast('มีอยู่แล้ว'); await saveTeam([...team,name]); toast('เพิ่มทีมแล้ว'); return; }
   const cedit=t.closest('[data-cedit]');
-  if(cedit){ const c=cats.find(x=>x.k===cedit.dataset.cedit); const r=await askBox({icon:'🏷',title:'แก้ไขหมวดงาน',input:{label:'ชื่อหมวด',value:c.l,color:c.c}}); if(!r) return; const next=cats.map(x=>x.k===c.k?{...x,l:r.name,c:/^#[0-9a-f]{6}$/i.test(r.color)?r.color:x.c}:x); await saveCats(next); toast('บันทึกหมวดแล้ว'); return; }
+  if(cedit){ const c=cats.find(x=>x.k===cedit.dataset.cedit); const r=await askBox({icon:'🏷',title:'แก้ไขหมวดงาน',input:{label:'ชื่อหมวด',value:c.l,color:c.c,teams:c.g||CAT_TEAMS.map(t=>t[0])}}); if(!r) return; const next=cats.map(x=>x.k===c.k?{k:x.k,l:r.name,c:/^#[0-9a-f]{6}$/i.test(r.color)?r.color:x.c,...catTeams(r)}:x); await saveCats(next); toast('บันทึกหมวดแล้ว'); return; }
   const cdel=t.closest('[data-cdel]');
-  if(cdel){ const k=cdel.dataset.cdel, used=plans.filter(p=>p.type===k).length; if(used){ await askBox({icon:'⚠️',title:'ลบหมวดนี้ไม่ได้',msg:`มีแผนอยู่ ${used} รายการ ย้ายแผนไปหมวดอื่นก่อนจึงจะลบได้`}); return; } if(!await askBox({icon:'🗑',title:'ลบหมวดงานนี้?',danger:true})) return; await saveCats(cats.filter(x=>x.k!==k)); toast('ลบหมวดแล้ว'); return; }
-  if(t.closest('#addCat')){ const r=await askBox({icon:'🏷',title:'เพิ่มหมวดงานใหม่',input:{label:'ชื่อหมวด',color:'#2563eb'}}); if(!r) return; const k='c'+Date.now().toString(36); await saveCats([...cats,{k,l:r.name,c:/^#[0-9a-f]{6}$/i.test(r.color)?r.color:'#2563eb'}]); toast('เพิ่มหมวดแล้ว'); return; }
+  if(cdel){ const k=cdel.dataset.cdel, used=catUsed(k); if(used){ await askBox({icon:'⚠️',title:'ลบหมวดนี้ไม่ได้',msg:`มีแผนอยู่ ${used} รายการ ย้ายแผนไปหมวดอื่นก่อนจึงจะลบได้`}); return; } if(!await askBox({icon:'🗑',title:'ลบหมวดงานนี้?',danger:true})) return; await saveCats(cats.filter(x=>x.k!==k)); toast('ลบหมวดแล้ว'); return; }
+  if(t.closest('#addCat')){ const r=await askBox({icon:'🏷',title:'เพิ่มหมวดงานใหม่',input:{label:'ชื่อหมวด',color:'#2563eb',teams:CAT_TEAMS.map(t=>t[0])}}); if(!r) return; const k='c'+Date.now().toString(36); await saveCats([...cats,{k,l:r.name,c:/^#[0-9a-f]{6}$/i.test(r.color)?r.color:'#2563eb',...catTeams(r)}]); toast('เพิ่มหมวดแล้ว'); return; }
   const tab=t.closest('#tabs button');
   if(tab){ document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b===tab)); const k=tab.dataset.tab;
     if(k==='list'||k==='cal'){ mView=k; $('dsheet').hidden=true; paintAll(); }
