@@ -385,12 +385,22 @@ button{cursor:pointer;border:0;background:none;padding:0}
 /* ซ่อนจริงตาม hidden แม้ class อื่นจะตั้ง display ไว้ (เช่น รายชื่อคนบนมือถือ) */
 [hidden]{display:none!important}
 /* แท็บทีม: Training + ทีมแบรนด์ */
-.grps{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:14px}
-.grps button{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:#fff;color:var(--ink);font:inherit;font-size:15px;font-weight:700;cursor:pointer}
-.grps button.on{background:var(--ink);border-color:var(--ink);color:#fff}
-.grps button:focus-visible,.asg button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.grps p{margin:0;font-size:14px;font-weight:600;color:#9a3412}
-#mgrps{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:10px 0 0;padding:2px}#mgrps button{flex:0 0 auto;padding:0 14px}#mgrps p{white-space:normal}
+.grps{display:flex;align-items:stretch;gap:4px;margin:-10px 0 18px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.grps::-webkit-scrollbar{display:none}
+.grps button{position:relative;flex:0 0 auto;min-height:48px;padding:0 14px;border:0;background:none;color:var(--ink2);font:inherit;font-size:16px;font-weight:600;white-space:nowrap;cursor:pointer}
+.grps button:after{content:"";position:absolute;left:14px;right:14px;bottom:0;height:3px;border-radius:3px 3px 0 0;background:transparent}
+.grps button:hover{color:var(--ink)}.grps button:hover:after{background:var(--line)}
+.grps button.on{color:var(--accent-ink);font-weight:800}.grps button.on:after{background:var(--accent)}
+.grps button:focus-visible{outline:2px solid var(--accent);outline-offset:-3px;border-radius:8px}
+.asg button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.grps p{margin:0 0 0 10px;align-self:center;font-size:14px;font-weight:600;color:#9a3412}
+.mnav{display:flex;margin-left:auto;border:1px solid var(--line);border-radius:12px;background:#fff;overflow:hidden}
+.mnav button{min-width:44px;height:42px;padding:0 14px;border:0;border-radius:0;background:none;color:var(--ink);font:inherit;font-size:15px;font-weight:700;cursor:pointer}
+.mnav button+button{border-left:1px solid var(--line)}
+.mnav #prev,.mnav #next{padding:0;font-size:20px;font-weight:600}
+.mnav button:hover{background:#f6f7f9}.mnav button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#mgrps{margin:6px 0 0}#mgrps button{padding:0 12px;min-height:44px}#mgrps button:after{left:12px;right:12px}#mgrps p{white-space:normal;margin:8px 0}
+.grps button:first-child,#mgrps button:first-child{padding-left:0}.grps button:first-child:after,#mgrps button:first-child:after{left:0}
 .asg{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
 .asg button{min-height:36px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:#fff;color:var(--ink2,#475569);font:inherit;font-size:13px;font-weight:700;cursor:pointer}
 .asg button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
@@ -469,10 +479,8 @@ button{cursor:pointer;border:0;background:none;padding:0}
   <section class="main">
     <div class="grps" id="grps" role="group" aria-label="เลือกทีม"></div>
     <div class="bar">
-      <button class="iconb" id="prev" aria-label="เดือนก่อน">‹</button>
       <h2 id="title"></h2>
-      <button class="iconb" id="next" aria-label="เดือนถัดไป">›</button>
-      <button class="btn" id="today" style="margin-left:auto">วันนี้</button>
+      <div class="mnav" role="group" aria-label="เลื่อนเดือน"><button id="prev" aria-label="เดือนก่อน">‹</button><button id="today">วันนี้</button><button id="next" aria-label="เดือนถัดไป">›</button></div>
     </div>
     <div class="wd" id="wd"></div>
     <div class="grid" id="grid"></div>
@@ -649,7 +657,7 @@ function setGrp(k){ if(k===grp||!groups.includes(k)) return; grp=k; person=null;
 function paintGroups(){
   const hint=!started?'':!groups.length?'ยังไม่ได้อยู่ในทีมไหน ให้แอดมินจัดทีมให้ก่อน':(grp!=='tr'&&usersReady&&!team.length)?(canMgr?'ทีมนี้ยังไม่มีคน กด “เพิ่มทีม / หมวด” เพื่อเลือก BZM':'ทีมนี้ยังไม่มีคน'):'';
   const tabs=groups.length>1||(groups[0]&&groups[0]!=='tr')?groups.map(k=>`<button type="button" data-grp="${k}" class="${k===grp?'on':''}" aria-pressed="${k===grp}">${k==='tr'?'Training':esc(grpOf(k).l)}</button>`).join(''):'';
-  [['grps','grpHint'],['mgrps','mgrpHint']].forEach(([id,h])=>{ $(id).innerHTML=tabs+(hint?`<p id="${h}">${hint}</p>`:''); $(id).hidden=!tabs&&!hint; });
+  [['grps','grpHint'],['mgrps','mgrpHint']].forEach(([id,h])=>{ $(id).innerHTML=tabs+(hint?`<p id="${h}">${hint}</p>`:''); const el=$(id), on=el.querySelector('.on'); el.hidden=!tabs&&!hint; if(on&&el.scrollWidth>el.clientWidth) el.scrollLeft=on.offsetLeft-el.offsetLeft-(el.clientWidth-on.offsetWidth)/2; });
 }
 /* ชื่อบนแผนยึดตามรหัสฮับ เปลี่ยนชื่อเล่นในฮับแล้วแผนเก่าเปลี่ยนตาม */
 const grpPlans=()=>teamPlans.filter(p=>p.team===grp).map(p=>{ const u=p.code&&(hubUsers.find(x=>x.code===p.code)||(p.code===me.code?meUser():null)); return u?{...p,person:bzmLabel(u)}:p; });
