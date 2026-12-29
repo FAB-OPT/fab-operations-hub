@@ -3090,8 +3090,8 @@ catch (e) { console.warn('Hub Firebase init failed', e); }
         </div>
         <div class="adm-section">
           <label class="adm-label">ชื่อบริษัท <span style="font-weight:500;color:var(--text3);">— ขึ้นหัวรายงาน PDF/Excel</span></label>
-          <input type="text" class="adm-input" id="brandRegCompany" placeholder="เช่น บริษัท เอฟเอบี ฟู้ด โฮลดิ้ง จำกัด" maxlength="120">
-          <div style="font-size:11px;color:var(--text3);margin-top:4px;">เว้นว่างได้ — ระบบจะใช้ชื่อแบรนด์แทน</div>
+          <select class="adm-input" id="brandRegCompanySel" aria-label="ชื่อบริษัท" onchange="_brandCompanyPick(true)"></select>
+          <input type="text" class="adm-input" id="brandRegCompany" aria-label="พิมพ์ชื่อบริษัท" placeholder="พิมพ์ชื่อเต็ม เช่น บริษัท … จำกัด" maxlength="120" style="display:none;margin-top:8px;">
         </div>
         <div class="adm-section">
           <label class="adm-label">รหัสแบรนด์ (key อังกฤษ ห้ามซ้ำ) <span style="color:var(--red);">*</span></label>
@@ -9211,12 +9211,36 @@ function renderBrandRegList(){
     '</div>';
   }).join('') || '<div style="color:var(--text3);font-size:13px;text-align:center;padding:16px;">ยังไม่มีแบรนด์</div>';
 }
+var BRAND_COMPANIES = [
+  'บริษัท เอฟเอบี ฟู้ดโฮลดิ้ง จำกัด',
+  'บริษัท เคที เรสทัวรองท์ จำกัด',
+  'บริษัท ส้มตำเจ๊แดงสามย่าน จำกัด',
+  'บริษัท ยามะจัง (ไทยแลนด์) จำกัด',
+  'บริษัท โนมิมาโช จำกัด'
+];
+/* ชื่อที่แบรนด์อื่นพิมพ์ไว้เองก็มีให้เลือก จะได้สะกดตรงกัน */
+function _fillBrandCompany(cur){
+  var list = BRAND_COMPANIES.slice();
+  BRAND_REGISTRY.map(function(b){ return b.company; }).concat(cur).forEach(function(c){ if(c && list.indexOf(c) < 0) list.push(c); });
+  var sel = document.getElementById('brandRegCompanySel');
+  sel.innerHTML = '<option value="">— ไม่ระบุ (ใช้ชื่อแบรนด์แทน) —</option>'
+    + list.map(function(c){ return '<option value="' + escapeAttr(c) + '">' + escapeHtml(c) + '</option>'; }).join('')
+    + '<option value="__other">+ พิมพ์ชื่ออื่น…</option>';
+  sel.value = cur;
+  _brandCompanyPick(false);
+}
+function _brandCompanyPick(focus){
+  var v = document.getElementById('brandRegCompanySel').value, inp = document.getElementById('brandRegCompany'), other = v === '__other';
+  inp.value = other ? '' : v;
+  inp.style.display = other ? '' : 'none';
+  if(other && focus) inp.focus();
+}
 function openBrandEdit(key){
   _editingBrandKey = key || null;
   var b = key ? brandByKey(key) : null;
   _brandLogoData = '';
   document.getElementById('brandRegName').value = b ? b.name : '';
-  document.getElementById('brandRegCompany').value = (b && b.company) || '';
+  _fillBrandCompany((b && b.company) || '');
   var keyEl = document.getElementById('brandRegKey');
   keyEl.value = b ? b.key : '';
   keyEl.readOnly = !!b;
