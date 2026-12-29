@@ -3143,7 +3143,7 @@ catch (e) { console.warn('Hub Firebase init failed', e); }
       <div class="adm-section">
         <label class="adm-label">รหัสสาขา (4 หลัก) <span style="color:var(--red);">*</span></label>
         <input type="text" class="adm-input" id="branchEditCode" maxlength="4" inputmode="numeric" pattern="[0-9]*" placeholder="เช่น 5001" autocomplete="off">
-        <div style="font-size:11px;color:var(--text3);margin-top:4px;">รหัส 4 หลัก · ขึ้นต้น 50 = Santa Fe · 55 = Santa Fe Easy · 40 = เจ๊แดง</div>
+        <div id="branchEditCodeHint" style="font-size:12px;color:var(--text2);margin-top:4px;"></div>
       </div>
       <div class="adm-section">
         <label class="adm-label">ชื่อสาขา <span style="color:var(--red);">*</span></label>
@@ -9093,7 +9093,9 @@ function openBranchEditModal(code) {
   var isEdit = !!code;
   document.getElementById('branchEditTitle').textContent = isEdit ? ('แก้ไขสาขา: ' + code) : 'เพิ่มสาขาใหม่';
   document.getElementById('branchEditCode').value = isEdit ? code : '';
-  document.getElementById('branchEditCode').readOnly = isEdit;
+  document.getElementById('branchEditCodeHint').textContent = 'รหัส 4 หลัก · ขึ้นต้น ' + _brandPrefixList()
+    .sort(function (a, b) { return a.p.localeCompare(b.p); })
+    .map(function (x) { return x.p + ' = ' + prefixLabelOf(x.p); }).join(' · ');
   document.getElementById('branchEditName').value = isEdit ? (BRANCHES[code] || '') : '';
   _populateBzmOptions(isEdit ? (BRANCH_BZM_MAP[code] || '') : '');
   // แบรนด์: เลือกได้อิสระ · ตั้งค่าเริ่มจากแบรนด์ที่ใช้จริง (override หรือ prefix)
@@ -9513,7 +9515,7 @@ function closeBranchEditModal() {
   _editingBranchCode = null;
 }
 
-function saveBranchEdit() {
+function saveBranchEdit(renameOk) {
   var code = document.getElementById('branchEditCode').value.trim();
   var name = document.getElementById('branchEditName').value.trim();
   var bzm = document.getElementById('branchEditBzm').value;
@@ -9521,9 +9523,25 @@ function saveBranchEdit() {
 
   if (!/^\d{4}$/.test(code)) { showInfo('⚠️ รหัสไม่ถูกต้อง', 'รหัสสาขาต้องเป็นตัวเลข 4 หลักเท่านั้น'); return; }
   if (!name) { showInfo('⚠️ ข้อมูลไม่ครบ', 'กรุณากรอกชื่อสาขา'); return; }
-  if (!_editingBranchCode && BRANCHES[code]) {
+  var old = _editingBranchCode, renaming = !!old && old !== code;
+  if ((!old || renaming) && BRANCHES[code]) {
     showInfo('⚠️ รหัสซ้ำ', 'รหัส <b>'+escapeHtml(code)+'</b> ถูกใช้แล้ว');
     return;
+  }
+  /* รหัสสาขาเป็นทั้งรหัสล็อกอินและตัวผูกข้อมูลของทุกระบบ เปลี่ยนแล้วรายการเก่าไม่ย้ายตาม จึงถามก่อน */
+  if (renaming && renameOk !== true) {
+    customConfirm({
+      icon: '🔁',
+      title: 'เปลี่ยนรหัสสาขา?',
+      desc: '<b>' + escapeHtml(old) + '</b> → <b>' + escapeHtml(code) + '</b> · ' + escapeHtml(name)
+        + '<br><br>สาขาต้องล็อกอินด้วยรหัสใหม่ รหัสเดิมจะเข้าไม่ได้<br>รายการที่เคยส่งไว้ด้วยรหัสเดิมจะยังอยู่กับรหัสเดิม ไม่ย้ายตาม',
+      okText: 'เปลี่ยนรหัส'
+    }).then(function (ok) { if (ok) saveBranchEdit(true); });
+    return;
+  }
+  if (renaming) {
+    if (BRANCH_STATUS_MAP[old] != null) BRANCH_STATUS_MAP[code] = BRANCH_STATUS_MAP[old];
+    delete BRANCHES[old]; delete BRANCH_BZM_MAP[old]; delete BRANCH_BRAND_MAP[old]; delete BRANCH_STATUS_MAP[old];
   }
 
   BRANCHES[code] = name;
