@@ -88,7 +88,7 @@ body{font-family:'Sarabun',system-ui,sans-serif;color:var(--text);min-height:100
 button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit}
 input,select,textarea{font-family:inherit}
 .hidden{display:none!important}
-.oe-noperm{display:none!important}
+.oe-noperm,body.oe-nodocs .oe-docbtn,body.oe-nodocs #resDocs{display:none!important}
 /* ── กล่องยืนยัน ── */
 /* ต้องเจาะจงกว่า .modal-box ที่ประกาศทีหลังในไฟล์ ไม่งั้นความกว้าง 720px ทับทิ้ง
    — นี่คือเหตุผลที่กล่องยืนยันกว้างเต็มจอมาตลอด ทั้งที่ตั้ง max-width ไว้แล้ว */
@@ -3773,6 +3773,7 @@ var OE_PERM_DEFAULTS = {
   'exam-import':  ['admin','support'],
   'exam-delete':  ['admin'],
   'exam-approve': ['admin','support'],
+  'exam-docs':    ['admin','support','coo','vp','bzm','branch'],
   'request-exam': ['branch'],
   'take-exam':    ['branch']
 };
@@ -4212,7 +4213,10 @@ function _oeHeadSub(){
   return 'ระบบสอบออนไลน์';
 }
 
+/* ชุดเอกสารประกอบผลสอบ · คนที่เปิดจากลิงก์ที่ส่งต่อ (ไม่ได้ล็อกอิน) ยังเปิดได้ตามเดิม */
+function oeDocsAllowed(){ return !_oeRole() || oeCan('exam-docs'); }
 function oeApplyPerms(){
+  document.body.classList.toggle('oe-nodocs', !oeDocsAllowed());
   document.querySelectorAll('[data-oe-action]').forEach(function(el){
     el.classList.toggle('oe-noperm', !oeCan(el.getAttribute('data-oe-action')));
   });
@@ -6755,7 +6759,7 @@ function _oeResRow(r){
     /* ปุ่มลบในแถวเลย ไม่ต้องกดเข้าไปหาในกล่องรายละเอียด
        stopPropagation กันไม่ให้กดปุ่มแล้วเปิดกล่องรายละเอียดตามมาด้วย */
     '<td class="c"><div class="res-acts">' +
-      '<button class="res-doc" title="ชุดเอกสารประกอบผลสอบ"' +
+      '<button class="res-doc oe-docbtn" title="ชุดเอกสารประกอบผลสอบ"' +
       ' onclick="event.stopPropagation();oePick(\'docs\',\'' + esc(_oeResId(r)) + '\')">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
       'stroke-linecap="round" stroke-linejoin="round">' +
@@ -7221,7 +7225,7 @@ function _oeResDetailHtml(r){
      เดิมมีปุ่มโซ่แยกอีกอันข้าง ๆ ทำให้แถวเต็มไปด้วยปุ่มเล็ก ๆ ที่ไม่รู้ว่าคู่กับอะไร */
   h += '<div class="rd-acts">' +
     '<button class="btn btn-soft" onclick="oePick(\'report\',\'' + esc(rid) + '\')">🖨 ใบรายงานผลสอบ</button>' +
-    '<button class="btn btn-primary" onclick="oePick(\'docs\',\'' + esc(rid) + '\')">📑 ชุดเอกสาร</button>' +
+    '<button class="btn btn-primary oe-docbtn" onclick="oePick(\'docs\',\'' + esc(rid) + '\')">📑 ชุดเอกสาร</button>' +
     (_oeRetakeLeft(r) != null ? '<button class="btn btn-soft rd-retake" onclick="oePick(\'retake\',\'' + esc(rid) + '\')">↻ สอบใหม่ (ครั้งที่ 2)</button>' : '') +
     (_oeCanEditInfo() ? '<button class="btn btn-soft" onclick="oeEditInfo()">✏️ แก้ข้อมูลผู้สอบ</button>' : '') +
   '</div>';
@@ -9654,6 +9658,7 @@ function _docPayWire(){
 /* ── เปิด/ปิดชุดเอกสาร ── */
 var _docFromExam = false;
 function openDocSet(){
+  if(!oeDocsAllowed()){ toast('ไม่มีสิทธิ์เปิดชุดเอกสาร','err'); return; }
   var r = _oeResCur;
   if(!r){ toast('ไม่พบผลสอบ','err'); return; }
   _docR = r;
