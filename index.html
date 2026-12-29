@@ -3101,7 +3101,7 @@ catch (e) { console.warn('Hub Firebase init failed', e); }
         <div class="adm-section">
           <label class="adm-label">รหัสนำหน้าสาขา (คั่นด้วยจุลภาค · เว้นว่างได้)</label>
           <input type="text" class="adm-input" id="brandRegPrefixes" placeholder="เช่น 60,61">
-          <div style="font-size:11px;color:var(--text3);margin-top:4px;">สำหรับ map รหัสสาขา→แบรนด์นี้</div>
+          <div style="font-size:11px;color:var(--text3);margin-top:4px;">รหัสสาขาที่ขึ้นต้นเลขนี้เป็นของแบรนด์นี้ · เปลี่ยนเลข รหัสสาขาเดิมจะเปลี่ยนตาม (ถามยืนยันก่อน)</div>
         </div>
         <div class="adm-section">
           <label class="adm-label">สีประจำแบรนด์ <span style="font-weight:500;color:var(--text3);">— ใช้กับป้ายแบรนด์ทั่วระบบ</span></label>
@@ -4161,9 +4161,7 @@ function loadBrandsFromCloud(){
     .catch(function(){ return BRAND_REGISTRY; });
 }
 function saveBrandsToCloud(){
-  return fetch(SCRIPT_URL, { method:'POST', mode:'cors', headers:{'Content-Type':'text/plain;charset=utf-8'},
-    body: JSON.stringify({ type:'set-config', key:'brands', value: BRAND_REGISTRY }) })
-    .then(function(r){ return r.json(); })
+  return hubPostJson({ type:'set-config', key:'brands', value: BRAND_REGISTRY })
     .then(function(res){ if(!res.ok) throw new Error(res.error||'save failed'); return res; });
 }
 loadBrandsLocal();
@@ -7853,11 +7851,30 @@ async function _sbSaveConfig(key, value) {
    แก้: ใครขอ config ระหว่างที่ยังโหลดไม่เสร็จ ให้ใช้ promise เดียวกัน (coalesce)
         + แคชผลไว้สั้น ๆ กันการยิงถี่ซ้ำ · มี retry เผื่อ Google ขัดข้องชั่วคราว */
 var _cfgInflight = null, _cfgCache = null, _cfgCacheAt = 0;
+/* กำลังบันทึกอยู่ หรือบันทึกไปแล้วหลังเริ่มอ่าน = ผลที่อ่านมาเป็นของเก่า ห้ามเอามาทับ ต้องอ่านใหม่ */
+var _cfgGen = 0, _cfgWrites = 0, _cfgWaiters = [];
+function _cfgAfterWrites() {
+  return new Promise(function(ok){
+    if (!_cfgWrites) return ok();
+    _cfgWaiters.push(ok);
+    setTimeout(ok, 30000);   // บันทึกค้างนานผิดปกติ ไม่ให้หน้าเว็บรอตลอดไป
+  });
+}
+function _cfgTrackWrite(p) {
+  _cfgWrites++; hubBustConfig();
+  var done = function(){
+    _cfgWrites--; hubBustConfig();
+    if (!_cfgWrites) _cfgWaiters.splice(0).forEach(function(f){ f(); });
+  };
+  p.then(done, done);
+  return p;
+}
 var CFG_TTL_MS = 20000;   // ภายใน 20 วิ ถือว่าใหม่พอ ไม่ต้องยิงซ้ำ
 
 function hubGetConfig(opts) {
   opts = opts || {};
-  var now = Date.now();
+  if (_cfgWrites && !opts.noWait) return _cfgAfterWrites().then(function(){ return hubGetConfig({ force: opts.force, noWait: true }); });
+  var now = Date.now(), gen = _cfgGen;
   if (!opts.force && _cfgCache && (now - _cfgCacheAt) < CFG_TTL_MS) return Promise.resolve(_cfgCache);
   if (_cfgInflight) return _cfgInflight;   // มีคนกำลังโหลดอยู่ → ต่อคิวรอผลเดียวกัน
 
@@ -7882,17 +7899,20 @@ function hubGetConfig(opts) {
       }); }
     : fromSheets;
 
-  _cfgInflight = attempt(3)
+  var mine = attempt(3)
     .then(function(res){
+      if (gen !== _cfgGen) return hubGetConfig();   // มีการบันทึกแทรกระหว่างอ่าน
       _cfgCache = res; _cfgCacheAt = Date.now(); _cfgInflight = null;
       return res;
     })
     .catch(function(e){
-      _cfgInflight = null;
+      if (_cfgInflight === mine) _cfgInflight = null;
+      if (gen !== _cfgGen) throw e;      // ของในแคชเก่ากว่าที่เพิ่งบันทึก ใช้แทนไม่ได้
       if (_cfgCache) return _cfgCache;   // มีของเก่าก็ใช้ไปก่อน ดีกว่าเด้ง default
       throw e;
     });
-  return _cfgInflight;
+  _cfgInflight = mine;
+  return mine;
 }
 /* ═══════════ ตารางทั้งหมดของ Hub — คุมที่เดียวจากตรงนี้ ═══════════
    หลักการเดียวกับสิทธิ์ปุ่ม: ตั้งที่ HUB ที่เดียว ไม่ต้องไล่เปิดทีละระบบ
@@ -8117,7 +8137,7 @@ async function hubSbCompareConfig() {
 /* เรียกหลังบันทึก config เพื่อให้รอบหน้าได้ของสด
    เก็บ _cfgCache ไว้ (ล้างแค่เวลา) — ถ้าโหลดรอบหน้าพัง จะได้มีของเก่าถอยไปใช้
    ดีกว่าปล่อยให้ loader เด้งไปค่า default แล้วผู้ใช้เห็นข้อมูลหาย */
-function hubBustConfig() { _cfgCacheAt = 0; }
+function hubBustConfig() { _cfgCacheAt = 0; _cfgGen++; _cfgInflight = null; }
 
 /* ═══ ส่งข้อมูลขึ้น Apps Script แบบทนต่อ error ชั่วคราวของ Google ═══
    Apps Script บางครั้งตอบ "หน้าเว็บ HTML" แทน JSON (เช่น ขออภัย ไม่สามารถเปิดไฟล์ได้ในเวลานี้)
@@ -8126,6 +8146,10 @@ function hubBustConfig() { _cfgCacheAt = 0; }
 /* set-config → เขียน Supabase ก่อน แล้วสำรองลง Sheets (dual-write)
    payload อื่น ๆ ส่งไป Apps Script ตามเดิม */
 function hubPostJson(payload, tries) {
+  var p = _hubPostJson(payload, tries);
+  return payload && payload.type === 'set-config' ? _cfgTrackWrite(p) : p;
+}
+function _hubPostJson(payload, tries) {
   if (HUB_SB.ready && payload && payload.type === 'set-config' && payload.key) {
     return _sbSaveConfig(payload.key, payload.value)
       .then(function(){
@@ -9395,7 +9419,36 @@ function onBrandLogoPick(ev){
   rd.onerror = function(){ _brandLogoShow(''); showInfo('อ่านไฟล์ไม่ได้','ลองเลือกไฟล์ใหม่อีกครั้ง'); };
   rd.readAsDataURL(f);
 }
-function saveBrandEdit(){
+/* เปลี่ยนเลขนำหน้าของแบรนด์ → รหัสสาขาเปลี่ยนตาม
+   คืน null = ไม่ต้องย้ายอะไร · { error } = เปลี่ยนไม่ได้ · { from, to, codes, brandOnly } */
+function _brandPrefixMove(existing, prefixes) {
+  var had = ((existing && existing.prefixes) || []).map(String);
+  var gone = had.filter(function (p) { return prefixes.indexOf(p) < 0; });
+  var added = prefixes.filter(function (p) { return had.indexOf(p) < 0; });
+  var taken = added.filter(function (p) {
+    return BRAND_REGISTRY.some(function (b) { return b !== existing && (b.prefixes || []).map(String).indexOf(p) >= 0; });
+  })[0];
+  if (taken) return { error: 'เลขนำหน้า <b>' + escapeHtml(taken) + '</b> เป็นของแบรนด์อื่นอยู่แล้ว' };
+  var used = function (p) {
+    /* รหัสขึ้นต้นเลขนี้ แต่ตั้งแบรนด์อื่นไว้เอง = สาขาของแบรนด์อื่น ไม่นับ */
+    return Object.keys(BRANCHES).filter(function (c) { return BRANCH_BRAND_MAP[c] ? BRANCH_BRAND_MAP[c] === p : c.indexOf(p) === 0; });
+  };
+  var busy = gone.filter(function (p) { return used(p).length; });
+  if (!busy.length || !added.length) return null;
+  if (gone.length !== 1 || added.length !== 1) return { error: 'เปลี่ยนเลขนำหน้าได้ครั้งละ 1 เลข เพื่อให้รู้ว่าสาขาไหนต้องย้ายไปเลขไหน' };
+  var from = gone[0], to = added[0];
+  if (!/^\d+$/.test(to) || to.length !== from.length) return { error: 'เลขนำหน้าต้องเป็นตัวเลข ' + from.length + ' หลัก' };
+  var codes = {}, brandOnly = [];
+  used(from).forEach(function (c) {
+    if (BRANCH_BRAND_MAP[c] === from) brandOnly.push(c);
+    if (c.indexOf(from) === 0) codes[c] = to + c.slice(from.length);
+  });
+  var clash = Object.keys(codes).map(function (c) { return codes[c]; }).filter(function (c) { return BRANCHES[c]; })[0];
+  if (clash) return { error: 'รหัส <b>' + escapeHtml(clash) + '</b> มีสาขาใช้อยู่แล้ว (' + escapeHtml(BRANCHES[clash]) + ')' };
+  return { from: from, to: to, codes: codes, brandOnly: brandOnly };
+}
+
+function saveBrandEdit(moveOk){
   var name = document.getElementById('brandRegName').value.trim();
   var key = document.getElementById('brandRegKey').value.trim().toLowerCase().replace(/[^a-z0-9_]/g,'');
   var prefixes = document.getElementById('brandRegPrefixes').value.split(',').map(function(s){return s.trim();}).filter(Boolean);
@@ -9403,6 +9456,18 @@ function saveBrandEdit(){
   if(!key){ showInfo('⚠️ ข้อมูลไม่ครบ','กรุณากรอกรหัสแบรนด์ (key อังกฤษ)'); return; }
   if(!_editingBrandKey && brandByKey(key)){ showInfo('⚠️ รหัสซ้ำ','key <b>'+escapeHtml(key)+'</b> ถูกใช้แล้ว'); return; }
   var existing = _editingBrandKey ? brandByKey(_editingBrandKey) : null;
+  var move = existing ? _brandPrefixMove(existing, prefixes) : null;
+  if(move && move.error){ showInfo('⚠️ เปลี่ยนเลขนำหน้าไม่ได้', move.error); return; }
+  if(move && moveOk !== true){
+    var olds = Object.keys(move.codes).sort();
+    customConfirm({
+      icon: '🔁', title: 'เปลี่ยนรหัสสาขาตามด้วย?', okText: 'เปลี่ยนทั้งหมด',
+      desc: '<div style="max-height:180px;overflow:auto;text-align:left;margin-bottom:10px;">' + olds.map(function(c){
+          return '<div><b>' + escapeHtml(c) + '</b> → <b>' + escapeHtml(move.codes[c]) + '</b> · ' + escapeHtml(BRANCHES[c]) + '</div>';
+        }).join('') + '</div>สาขาต้องล็อกอินด้วยรหัสใหม่ รหัสเดิมจะเข้าไม่ได้<br>รายการที่เคยส่งไว้ด้วยรหัสเดิมจะไม่ย้ายตาม'
+    }).then(function(ok){ if(ok) saveBrandEdit(true); });
+    return;
+  }
   var logo = _brandLogoCleared ? '' : (_brandLogoData || (existing && existing.logo) || '');
 
   var color = (document.getElementById('brandRegColor').value || '').trim();
@@ -9415,6 +9480,11 @@ function saveBrandEdit(){
   if(logo) obj.logo = logo;
   if(existing){ var i=BRAND_REGISTRY.findIndex(function(b){return b.key===existing.key;}); if(i>=0) BRAND_REGISTRY[i]=obj; }
   else BRAND_REGISTRY.push(obj);
+  var moved = null;
+  if(move){
+    move.brandOnly.forEach(function(c){ BRANCH_BRAND_MAP[c] = move.to; });
+    moved = _moveBranchCodes(move.codes);
+  }
   /* กันไว้ก่อนบันทึก: ถ้าทะเบียนรวมโลโก้แล้วเกินที่ Cloud เก็บได้ ต้องบอกตั้งแต่ตอนนี้
      ไม่ใช่ปล่อยให้บันทึกในเครื่องสำเร็จแล้วซิงค์ล้มเงียบ ๆ จนเครื่องอื่นไม่เห็นโลโก้ */
   /* เกินพื้นที่แล้วต้องไม่ห้ามบันทึก — ผู้ใช้แค่อยากใส่โลโก้ ระบบมีหน้าที่ทำให้พอดีเอง
@@ -9427,7 +9497,7 @@ function saveBrandEdit(){
     } else {
       _brandRegSyncMsg('กำลังซิงค์ Cloud...','var(--text2)');
     }
-    saveBrandsToCloud().then(function(){ _brandRegSyncMsg('✓ บันทึกและซิงค์ Cloud สำเร็จ ('+Math.round(size/1024)+' KB)','var(--green)'); })
+    Promise.all([saveBrandsToCloud(), moved && _saveBranchMove(moved)]).then(function(){ _brandRegSyncMsg('✓ บันทึกและซิงค์ Cloud สำเร็จ ('+Math.round(size/1024)+' KB)','var(--green)'); })
       .catch(function(err){ _brandRegSyncMsg('⚠ บันทึกในเครื่องแล้ว · Cloud: '+err.message,'var(--text3)'); });
   };
   var size = brandsPayloadSize();
@@ -9516,6 +9586,35 @@ function closeBranchEditModal() {
   _editingBranchCode = null;
 }
 
+/* เปลี่ยนรหัสสาขา { เดิม: ใหม่ } — ย้ายชื่อ BZM แบรนด์ สถานะ และรายชื่อสาขาที่เห็นการ์ด/ประกาศไปด้วย
+   ไม่ย้ายสองอย่างหลัง สาขาที่เปลี่ยนรหัสจะมองไม่เห็นการ์ดของตัวเอง */
+function _moveBranchCodes(map) {
+  [BRANCHES, BRANCH_BZM_MAP, BRANCH_BRAND_MAP, BRANCH_STATUS_MAP].forEach(function (o) {
+    var held = {};
+    Object.keys(map).forEach(function (c) { if (c in o) { held[map[c]] = o[c]; delete o[c]; } });
+    Object.assign(o, held);
+  });
+  var moveIn = function (list) {
+    var hit = false;
+    (list || []).forEach(function (x) {
+      if (!Array.isArray(x.visibleBranches)) return;
+      x.visibleBranches = x.visibleBranches.map(function (c) {
+        if (!Object.prototype.hasOwnProperty.call(map, c)) return c;
+        hit = true; return map[c];
+      });
+    });
+    return hit;
+  };
+  return { systems: moveIn(SYSTEMS), announcements: moveIn(ANNOUNCEMENTS) };
+}
+function _saveBranchMove(moved) {
+  saveBranchesLocal();
+  var jobs = [saveBranchesToCloud()];
+  if (moved.systems) { saveSystemsLocal(); jobs.push(saveSystemsToCloud()); }
+  if (moved.announcements) { saveAnnouncementsLocal(); jobs.push(saveAnnouncementsToCloud()); }
+  return Promise.all(jobs);
+}
+
 function saveBranchEdit(renameOk) {
   var code = document.getElementById('branchEditCode').value.trim();
   var name = document.getElementById('branchEditName').value.trim();
@@ -9540,10 +9639,8 @@ function saveBranchEdit(renameOk) {
     }).then(function (ok) { if (ok) saveBranchEdit(true); });
     return;
   }
-  if (renaming) {
-    if (BRANCH_STATUS_MAP[old] != null) BRANCH_STATUS_MAP[code] = BRANCH_STATUS_MAP[old];
-    delete BRANCHES[old]; delete BRANCH_BZM_MAP[old]; delete BRANCH_BRAND_MAP[old]; delete BRANCH_STATUS_MAP[old];
-  }
+  var moved = {};
+  if (renaming) { var one = {}; one[old] = code; moved = _moveBranchCodes(one); }
 
   BRANCHES[code] = name;
   if (bzm) BRANCH_BZM_MAP[code] = bzm;
@@ -9556,7 +9653,7 @@ function saveBranchEdit(renameOk) {
   renderBranchMgmtList();
   closeBranchEditModal();
   _syncBranchesSync('กำลังซิงค์ Cloud...', 'var(--text2)');
-  saveBranchesToCloud()
+  _saveBranchMove(moved)
     .then(function(){ _syncBranchesSync('✓ ซิงค์ Cloud สำเร็จ · ' + new Date().toLocaleTimeString('th-TH'), 'var(--green)'); })
     .catch(function(err){ _syncBranchesSync('⚠ บันทึกในเครื่องแล้ว · Cloud sync: ' + err.message, 'var(--text3)'); });
 }
